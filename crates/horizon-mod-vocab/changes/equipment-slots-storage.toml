@@ -1,0 +1,2 @@
+ids = ["method:prelude::PlayersServerHost::player_equipment_slot", "method:prelude::PlayersServerHost::player_set_equipment_slot", "method:prelude::PlayersClientHost::client_equipment_slot", "type:PlayerDataRefusal"]
+why = "Add declared equipment slot reads and writes over the player's attachments, an owner-only client read, and named refusals for unknown slots, bad indices, ownership and filters. The new host imports require WebAssembly mods that call them to rebuild; existing hook contracts are unchanged."

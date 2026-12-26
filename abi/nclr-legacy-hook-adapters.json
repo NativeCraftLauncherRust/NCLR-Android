@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "comment": "P2.1/P2.2 legacy ABI1 hook-adapter registry. Text ops are empty: all type-shaped payloads are declared in abi/nclr-legacy-codecs.json (LegacyCodec<T>), and the remaining field-level BlockEntityPart::can_place_item adapter is declared here only by its owner/name/kind (can_place_item_v1): its frozen request drops the state field and its reply uses the old [i32;3] position + u32 slot shape.",
+  "adapters": [],
+  "field_adapters": [
+    {
+      "owner": "BlockEntityPart",
+      "name": "can_place_item",
+      "kind": "can_place_item_v1"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+horizon-client game::consume::food_rules_tests::eating_stops_at_the_players_max_level lib daily resources
+horizon-client game::enchant_effects::tests::lunge_requires_enough_food_to_sprint lib daily resources
+horizon-client game::item_use::interact_vibration_tests::food_decisions_follow_the_players_max_level lib daily resources
+horizon-client game::native_guest_turn_tests::a_guest_turn_uses_and_writes_back_its_food_rules_and_the_hook_clamps_to_them lib daily resources
+horizon-client game::native_guest_turn_tests::a_respawn_fills_food_for_the_guests_rules_and_resends_them lib daily resources
+horizon-client game::native_player_food::tests::a_client_reads_only_the_local_players_synced_rules lib daily resources
+horizon-client game::native_player_food::tests::feeding_stops_at_the_players_max_level lib daily resources
+horizon-client game::native_player_food::tests::food_predicates_follow_the_players_rules lib daily resources
+horizon-client game::native_player_food::tests::food_rules_default_to_vanilla_and_set_unclamped lib daily resources
+horizon-client game::native_player_food::tests::guest_food_rules_drive_their_turn_feed_and_predicates lib daily resources
+horizon-client game::native_player_food::tests::invalid_food_rules_are_refused_without_change lib daily resources
+horizon-client game::native_player_food::tests::setting_rules_fires_no_food_hook lib daily resources
+horizon-client game::potions::tests::saturation_effect_eats_up_to_the_players_max_level lib daily resources
+horizon-client game::remote::tests::food_rules_follow_the_channel_and_survive_set_health lib daily resources
+horizon-client-lib hunger::tests::peaceful_regeneration_follows_the_rules_cap_and_max_level lib daily resources

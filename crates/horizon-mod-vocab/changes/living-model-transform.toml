@@ -1,0 +1,3 @@
+ids = ["hook:render_living_pre", "type:LivingModelTransform"]
+why = "render_living_pre gains a per-frame whole-model transform: the event's `transform` turns the entity's model about its feet, in degrees, and scales it per axis, with the vanilla model, its animation, armour, held items and mod layers all taking it. Only the picture changes: position, hitbox, facing and server state do not."
+migrate = "Rebuild listeners against hook version 3. A listener that leaves `transform` at its default (LivingModelTransform::IDENTITY) draws the entity exactly as before."

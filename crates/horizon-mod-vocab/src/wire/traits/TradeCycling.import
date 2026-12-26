@@ -1,0 +1,1 @@
+Called by a server mod from its host (`&mut dyn ServerHost`) to ask whether a player's open villager trade can be cycled and to cycle it.
