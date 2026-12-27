@@ -26,6 +26,9 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Install rust-src (build-std with native TLS)
+        run: rustup component add rust-src
+
       - name: Cache cargo registry and target
         uses: actions/cache@v4
         with:
@@ -58,17 +61,23 @@ jobs:
           RUSTFLAGS: "-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
         run: |
           TC="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CC_aarch64_linux_android="$TC/aarch64-linux-android28-clang"
-          export CXX_aarch64_linux_android="$TC/aarch64-linux-android28-clang++"
+          TARGET_SPEC="$PWD/android/aarch64-linux-android-tls.json"
+          CC29="$TC/aarch64-linux-android29-clang"
+          export CC_aarch64_linux_android_tls="$CC29"
+          export CXX_aarch64_linux_android_tls="$TC/aarch64-linux-android29-clang++"
+          export AR_aarch64_linux_android_tls="$TC/llvm-ar"
+          export CC_aarch64_linux_android="$CC29"
+          export CXX_aarch64_linux_android="$TC/aarch64-linux-android29-clang++"
           export AR_aarch64_linux_android="$TC/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android28-clang"
-          cargo build -p horizon-android --target aarch64-linux-android
-          ls -lh target/aarch64-linux-android/debug/libhorizon_android.so
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_TLS_LINKER="$CC29"
+          export RUSTC_BOOTSTRAP=1
+          cargo build -p horizon-android --target "$TARGET_SPEC" -Z build-std=std,panic_unwind
+          ls -lh target/aarch64-linux-android-tls/debug/libhorizon_android.so
 
       - name: Pack and sign APK
         run: |
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          SO="target/aarch64-linux-android/debug/libhorizon_android.so"
+          SO="target/aarch64-linux-android-tls/debug/libhorizon_android.so"
           mkdir -p out/stage/lib/arm64-v8a out/resflat
           cp "$SO" out/stage/lib/arm64-v8a/libhorizon_android.so
           "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug out/stage/lib/arm64-v8a/libhorizon_android.so
@@ -76,7 +85,7 @@ jobs:
           "$BT/aapt2" compile --dir android/res -o out/resflat
           "$BT/aapt2" link -o out/base.apk -I "$ANDROID_HOME/platforms/android-35/android.jar" \
             --manifest android/AndroidManifest.xml out/resflat/*.flat \
-            --min-sdk-version 28 --target-sdk-version 35 --version-code 1 --version-name "0.1.0-android"
+            --min-sdk-version 29 --target-sdk-version 35 --version-code 1 --version-name "0.1.0-android"
           (cd out/stage && zip -r -q ../base.apk lib)
           keytool -genkeypair -keystore out/debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
