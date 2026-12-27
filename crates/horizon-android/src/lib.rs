@@ -90,18 +90,22 @@ impl Drop for MappedStack {
 #[cfg(target_arch = "aarch64")]
 #[inline(never)]
 unsafe fn call_on_stack(top: usize, arg: *mut u8, entry: extern "C" fn(*mut u8)) {
-    core::arch::asm!(
-        "mov x19, sp",
-        "mov sp, {top}",
-        "blr {entry}",
-        "mov sp, x19",
-        top = in(reg) top,
-        entry = in(reg) entry,
-        inout("x0") arg => _,
-        out("x19") _,
-        out("lr") _,
-        options(nostack),
-    );
+    // x19 is reserved by LLVM, so park the caller's stack pointer in x20.
+    // `out("x20")` makes the compiler save/restore x20 around this block.
+    unsafe {
+        core::arch::asm!(
+            "mov x20, sp",
+            "mov sp, {top}",
+            "blr {entry}",
+            "mov sp, x20",
+            top = in(reg) top,
+            entry = in(reg) entry,
+            inout("x0") arg => _,
+            out("x20") _,
+            out("lr") _,
+            options(nostack),
+        );
+    }
 }
 
 struct StackRun<F: FnOnce() -> i32> {
