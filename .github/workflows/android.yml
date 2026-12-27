@@ -35,7 +35,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
+            target-tls
           key: nclr-android-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
             nclr-android-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-
@@ -57,27 +57,24 @@ jobs:
         env:
           CARGO_INCREMENTAL: "0"
           CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_TARGET_DIR: target
+          CARGO_TARGET_DIR: target-tls
           RUSTFLAGS: "-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
         run: |
           TC="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          TARGET_SPEC="$PWD/android/aarch64-linux-android-tls.json"
+          TARGET_SPEC="$PWD/android/aarch64-linux-android.json"
           CC29="$TC/aarch64-linux-android29-clang"
-          export CC_aarch64_linux_android_tls="$CC29"
-          export CXX_aarch64_linux_android_tls="$TC/aarch64-linux-android29-clang++"
-          export AR_aarch64_linux_android_tls="$TC/llvm-ar"
           export CC_aarch64_linux_android="$CC29"
           export CXX_aarch64_linux_android="$TC/aarch64-linux-android29-clang++"
           export AR_aarch64_linux_android="$TC/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_TLS_LINKER="$CC29"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC29"
           export RUSTC_BOOTSTRAP=1
           cargo build -p horizon-android -Zjson-target-spec --target "$TARGET_SPEC" -Z build-std=std,panic_unwind
-          ls -lh target/aarch64-linux-android-tls/debug/libhorizon_android.so
+          ls -lh target-tls/aarch64-linux-android/debug/libhorizon_android.so
 
       - name: Pack and sign APK
         run: |
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          SO="target/aarch64-linux-android-tls/debug/libhorizon_android.so"
+          SO="target-tls/aarch64-linux-android/debug/libhorizon_android.so"
           mkdir -p out/stage/lib/arm64-v8a out/resflat
           cp "$SO" out/stage/lib/arm64-v8a/libhorizon_android.so
           "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug out/stage/lib/arm64-v8a/libhorizon_android.so
