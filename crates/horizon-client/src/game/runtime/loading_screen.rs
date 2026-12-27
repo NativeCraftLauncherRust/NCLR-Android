@@ -587,7 +587,7 @@ pub(super) enum App {
     Loading(Box<Loading>),
     Ready(OwnedGame),
 }
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn touch_as_mouse(event: &WindowEvent, offset: (f64, f64)) -> Option<Vec<WindowEvent>> {
     let WindowEvent::Touch(touch) = event else {
         return None;
@@ -622,7 +622,7 @@ fn touch_as_mouse(event: &WindowEvent, offset: (f64, f64)) -> Option<Vec<WindowE
     })
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn touch_as_mouse(_event: &WindowEvent, _offset: (f64, f64)) -> Option<Vec<WindowEvent>> {
     None
 }
