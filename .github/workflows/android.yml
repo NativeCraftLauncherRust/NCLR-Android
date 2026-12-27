@@ -70,6 +70,15 @@ jobs:
           export RUSTC_BOOTSTRAP=1
           cargo build -p horizon-android -Zjson-target-spec --target "$TARGET_SPEC" -Z build-std=std,panic_unwind
           ls -lh target-tls/aarch64-linux-android/debug/libhorizon_android.so
+          # Bionic's linker rejects static TLS (IE/LE) in a dlopen'ed .so; fail the build if any slipped in.
+          if "$TC/llvm-readelf" -d target-tls/aarch64-linux-android/debug/libhorizon_android.so | grep -q STATIC_TLS; then
+            echo "error: libhorizon_android.so has DF_STATIC_TLS; bionic dlopen will reject it" >&2
+            exit 1
+          fi
+          if "$TC/llvm-readelf" -r -W target-tls/aarch64-linux-android/debug/libhorizon_android.so | grep -q 'R_AARCH64_TLS_TPREL'; then
+            echo "error: libhorizon_android.so has IE/LE TLS relocations; bionic dlopen will reject it" >&2
+            exit 1
+          fi
 
       - name: Pack and sign APK
         run: |
