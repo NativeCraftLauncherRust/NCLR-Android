@@ -274,7 +274,7 @@ pub(super) fn run_loading(
     started: Instant,
 ) -> Result<()> {
     let mut app = App::Loading(new_loading(options, settings, vanilla_root, pack_error, started)?);
-    let event_loop = EventLoop::new()?;
+    let event_loop = crate::android_entry::event_loop()?;
     log::info!("Horizon: startup: event loop created; running the app");
     #[cfg(target_os = "ios")]
     let result = event_loop.run_app(&mut super::loading_screen::ios_lifecycle::Guard::new(&mut app));

@@ -10,7 +10,7 @@ pub mod wayland;
 /// Opens a Vulkan device with `VK_EXT_hdr_metadata` too, when the GPU offers
 /// it, so [`set_metadata`] can tell the compositor the real peak brightness.
 /// `None` leaves opening to wgpu.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "android"))]
 pub fn open_vulkan_device(
     adapter: &wgpu::Adapter,
     desc: &wgpu::DeviceDescriptor<'_>,
@@ -52,7 +52,7 @@ pub fn open_vulkan_device(
 /// command: `maxDrawIndirectCount` with the `multiDrawIndirect` feature, 0 without it. Past that,
 /// or without it, wgpu-hal issues one `vkCmdDrawIndexedIndirect` per draw
 /// (`third_party/wgpu-hal/src/vulkan/command.rs`), and wgpu reports neither. `None` off Vulkan.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "android"))]
 pub fn vulkan_multi_draw_limit(adapter: &wgpu::Adapter) -> Option<u32> {
     use wgpu::hal::api::Vulkan;
     // Safety: only read from here; dropped before wgpu takes the adapter back.
@@ -69,14 +69,14 @@ pub fn vulkan_multi_draw_limit(adapter: &wgpu::Adapter) -> Option<u32> {
 }
 
 /// Non-Vulkan backends (Metal on Apple platforms) have no indirect draw count to report.
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "android")))]
 pub fn vulkan_multi_draw_limit(_adapter: &wgpu::Adapter) -> Option<u32> {
     None
 }
 
 /// Metal and other non-Vulkan backends have no `VK_EXT_hdr_metadata`; wgpu
 /// opens the device itself and the surface's own metadata path is used.
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "android")))]
 pub fn open_vulkan_device(
     _adapter: &wgpu::Adapter,
     _desc: &wgpu::DeviceDescriptor<'_>,
@@ -97,7 +97,7 @@ pub fn experimental_features() -> wgpu::ExperimentalFeatures {
 /// content is BT.709, peaks at `peak` nits and is no darker than `black`. Needs a
 /// device from `open_vulkan_device` and a configured surface; does nothing otherwise.
 pub fn set_metadata(device: &wgpu::Device, surface: &wgpu::Surface<'_>, peak: f32, black: f32) {
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "android"))]
     {
         use wgpu::hal::api::Vulkan;
         // Safety: read-only access to handles wgpu keeps alive while these guards live.
@@ -124,11 +124,11 @@ pub fn set_metadata(device: &wgpu::Device, surface: &wgpu::Surface<'_>, peak: f3
         // Safety: a live swapchain of this device, one metadata entry for it.
         unsafe { loader.set_hdr_metadata(&[swapchain], &[metadata(peak, black)]) };
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "android")))]
     let _ = (device, surface, peak, black);
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "android"))]
 fn metadata(peak: f32, black: f32) -> ash::vk::HdrMetadataEXT<'static> {
     let xy = |x, y| ash::vk::XYColorEXT { x, y };
     ash::vk::HdrMetadataEXT::default()
@@ -164,7 +164,7 @@ pub fn empty_pipeline_cache(
     })
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows", target_os = "android")))]
 mod tests {
     #[test]
     fn the_frame_average_is_sent_as_unknown() {

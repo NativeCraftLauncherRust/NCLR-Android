@@ -1,0 +1,63 @@
+//! Android entry point for NCLR.
+//!
+//! `android_main` is the NativeActivity thread entry (winit's `android-activity`
+//! backend). It binds the engine to the Android event loop and then runs the
+//! same engine path the iOS shell uses (`horizon_ios_run`), which drives
+//! `entry::prepare_ios` -> platform installs -> `entry::start`.
+
+#![cfg(target_os = "android")]
+
+use std::ffi::CString;
+use winit::platform::android::activity::AndroidApp;
+
+fn init_logging() {
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("NCLR"),
+    );
+}
+
+/// Where the prepared `horizon-prepare` resource tree lives inside the app:
+/// `<internal files>/horizon/resources`. The game's writable dir is
+/// `<internal files>/horizon/game` (current directory while the engine runs).
+pub fn resource_dirs(home: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    (
+        home.join("horizon").join("resources"),
+        home.join("horizon").join("game"),
+    )
+}
+
+#[unsafe(no_mangle)]
+pub fn android_main(app: AndroidApp) {
+    init_logging();
+    log::info!("NCLR: android_main entered");
+    horizon_client::android_entry::set_android_app(app.clone());
+
+    let Some(home) = app.internal_data_path() else {
+        log::error!("NCLR: Android supplied no application data directory");
+        return;
+    };
+    let (resources, game_dir) = resource_dirs(&home);
+    for dir in [&resources, &game_dir] {
+        if let Err(error) = std::fs::create_dir_all(dir) {
+            log::error!("NCLR: cannot create {}: {error}", dir.display());
+            return;
+        }
+    }
+    let resources_c = match CString::new(resources.to_string_lossy().as_bytes()) {
+        Ok(value) => value,
+        Err(_) => return,
+    };
+    let game_c = match CString::new(game_dir.to_string_lossy().as_bytes()) {
+        Ok(value) => value,
+        Err(_) => return,
+    };
+    let started = std::time::Instant::now();
+    let code = horizon_ios::horizon_ios_run(resources_c.as_ptr(), game_c.as_ptr());
+    log::info!(
+        "NCLR: engine returned {code} after {} ms",
+        started.elapsed().as_millis()
+    );
+    std::process::exit(if code == 0 { 0 } else { 1 });
+}

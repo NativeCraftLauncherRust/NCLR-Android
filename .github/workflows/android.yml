@@ -1,0 +1,81 @@
+name: android-apk
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: nclr-android-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            nclr-android-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-
+            nclr-android-${{ runner.os }}-
+
+      - name: Install Android SDK / NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          ls "$ANDROID_HOME/ndk/28.2.13676358"
+
+      - name: Build libhorizon_android.so
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_TARGET_DIR: target
+          RUSTFLAGS: "-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
+        run: |
+          TC="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TC/aarch64-linux-android28-clang"
+          export CXX_aarch64_linux_android="$TC/aarch64-linux-android28-clang++"
+          export AR_aarch64_linux_android="$TC/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android28-clang"
+          cargo build -p horizon-android --target aarch64-linux-android
+          ls -lh target/aarch64-linux-android/debug/libhorizon_android.so
+
+      - name: Pack and sign APK
+        run: |
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          SO="target/aarch64-linux-android/debug/libhorizon_android.so"
+          mkdir -p out/stage/lib/arm64-v8a
+          cp "$SO" out/stage/lib/arm64-v8a/libhorizon_android.so
+          "$BT/aapt2" compile --dir android/res -o out/res.zip
+          "$BT/aapt2" link -o out/base.apk -I "$ANDROID_HOME/platforms/android-35/android.jar" \
+            --manifest android/AndroidManifest.xml -R out/res.zip \
+            --min-sdk-version 28 --target-sdk-version 35 --version-code 1 --version-name "0.1.0-android"
+          (cd out/stage && zip -r -q ../base.apk lib)
+          keytool -genkeypair -keystore out/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=NCLR Android Debug,O=NCLR,C=CN"
+          "$BT/zipalign" -f 4 out/base.apk out/aligned.apk
+          "$BT/apksigner" sign --ks out/debug.keystore --ks-pass pass:android --key-pass pass:android \
+            --out out/NCLR-android-0.1.0-debug.apk out/aligned.apk
+          "$BT/apksigner" verify --print-certs out/NCLR-android-0.1.0-debug.apk
+          ls -lh out/NCLR-android-0.1.0-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NCLR-android-0.1.0-debug-apk
+          path: out/NCLR-android-0.1.0-debug.apk
+          if-no-files-found: error

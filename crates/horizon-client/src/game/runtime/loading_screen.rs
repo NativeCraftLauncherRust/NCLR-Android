@@ -48,9 +48,9 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
     }
     let mut app = app_hook::app_for(game);
     #[cfg(target_os = "ios")]
-    let result = EventLoop::new()?.run_app(&mut ios_lifecycle::Guard::new(&mut app));
+    let result = crate::android_entry::event_loop()?.run_app(&mut ios_lifecycle::Guard::new(&mut app));
     #[cfg(not(target_os = "ios"))]
-    let result = EventLoop::new()?.run_app(&mut app);
+    let result = crate::android_entry::event_loop()?.run_app(&mut app);
     game = app.into_game();
     narrator::stop();
     leave_fullscreen_after(&result, &mut game.settings);

@@ -10,7 +10,7 @@ description = "HDR metadata for the swapchain: the Vulkan calls the crates that 
 log = "0.4"
 wgpu = { version = "30.0.1", default-features = false, features = ["vulkan"] }
 
-[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "android"))'.dependencies]
 # The version wgpu-hal already uses.
 ash = { version = "0.38", default-features = false }
 

@@ -7,7 +7,7 @@ publish = false
 description = "iOS static-library entry point for the Horizon Rust client"
 
 [lib]
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]
 path = "src/lib.rs"
 
 [dependencies]

@@ -1,0 +1,20 @@
+[package]
+name = "horizon-android"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Android cdylib entry point for NCLR (Native Craft Launcher · Rust)"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+horizon-client = { path = "../horizon-client", default-features = false, features = ["audio", "friends", "horizon-extras"] }
+horizon-ios = { path = "../horizon-ios" }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "android-native-activity"] }
+android_logger = "0.15"
+jni = "0.21"
+log = "0.4"
+libc = "0.2"
