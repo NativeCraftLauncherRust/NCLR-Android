@@ -60,11 +60,13 @@ jobs:
         run: |
           BT="$ANDROID_HOME/build-tools/35.0.0"
           SO="target/aarch64-linux-android/debug/libhorizon_android.so"
-          mkdir -p out/stage/lib/arm64-v8a
+          mkdir -p out/stage/lib/arm64-v8a out/resflat
           cp "$SO" out/stage/lib/arm64-v8a/libhorizon_android.so
-          "$BT/aapt2" compile --dir android/res -o out/res.zip
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug out/stage/lib/arm64-v8a/libhorizon_android.so
+          ls -lh out/stage/lib/arm64-v8a/libhorizon_android.so
+          "$BT/aapt2" compile --dir android/res -o out/resflat
           "$BT/aapt2" link -o out/base.apk -I "$ANDROID_HOME/platforms/android-35/android.jar" \
-            --manifest android/AndroidManifest.xml -R out/res.zip \
+            --manifest android/AndroidManifest.xml out/resflat/*.flat \
             --min-sdk-version 28 --target-sdk-version 35 --version-code 1 --version-name "0.1.0-android"
           (cd out/stage && zip -r -q ../base.apk lib)
           keytool -genkeypair -keystore out/debug.keystore -storepass android -keypass android \
