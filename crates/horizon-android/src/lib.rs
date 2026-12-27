@@ -216,6 +216,107 @@ fn with_engine_stack<F: FnOnce() -> i32>(f: F) -> i32 {
     }
 }
 
+/// Marker the engine's resource loader checks for (`loading_screen::missing_resources`).
+fn has_prepared_resources(dir: &std::path::Path) -> bool {
+    dir.join("horizon-resources.json").is_file()
+}
+
+/// Copies the prepared resource tree out of the APK's `assets/` into `dest`.
+///
+/// The APK carries `assets/horizon-resources.index` (one relative path per
+/// line) and each file under `assets/horizon-resources/<relative path>`.
+/// Files already present in `dest` are skipped, so an interrupted first run
+/// continues where it stopped.
+fn extract_resources_from_assets(
+    app: &AndroidApp,
+    dest: &std::path::Path,
+) -> Result<usize, String> {
+    use std::io::Read;
+    let manager = app.asset_manager();
+    let index_name = CString::new("horizon-resources.index").map_err(|e| e.to_string())?;
+    let Some(mut index_asset) = manager.open(&index_name) else {
+        return Err("horizon-resources.index is not in the APK assets".to_owned());
+    };
+    let mut index_text = String::new();
+    index_asset
+        .read_to_string(&mut index_text)
+        .map_err(|e| format!("cannot read the resource index: {e}"))?;
+    std::fs::create_dir_all(dest).map_err(|e| format!("cannot create {}: {e}", dest.display()))?;
+    let total = index_text.lines().filter(|l| !l.trim().is_empty()).count();
+    log::info!("NCLR: extracting {total} resource files from the APK to {}", dest.display());
+    let mut written = 0usize;
+    let mut skipped = 0usize;
+    for rel in index_text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if rel.contains("..") || rel.starts_with('/') {
+            return Err(format!("unsafe resource path in index: {rel}"));
+        }
+        let out_path = dest.join(rel);
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
+        if out_path.is_file() {
+            skipped += 1;
+            continue;
+        }
+        let asset_name = CString::new(format!("horizon-resources/{rel}"))
+            .map_err(|e| format!("bad asset name {rel}: {e}"))?;
+        let Some(mut asset) = manager.open(&asset_name) else {
+            return Err(format!("APK asset missing: horizon-resources/{rel}"));
+        };
+        let mut buf = Vec::new();
+        asset
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("cannot read asset horizon-resources/{rel}: {e}"))?;
+        let mut tmp_name = out_path.clone().into_os_string();
+        tmp_name.push(".hpart");
+        let tmp_path = std::path::PathBuf::from(tmp_name);
+        std::fs::write(&tmp_path, &buf)
+            .map_err(|e| format!("cannot write {}: {e}", tmp_path.display()))?;
+        std::fs::rename(&tmp_path, &out_path)
+            .map_err(|e| format!("cannot place {}: {e}", out_path.display()))?;
+        written += 1;
+        if written % 2000 == 0 {
+            log::info!("NCLR: extracted {written} of {total} resource files");
+        }
+    }
+    log::info!("NCLR: resources extracted: {written} written, {skipped} already there");
+    Ok(written)
+}
+
+/// Picks the resource directory: the internal copy if prepared, else an
+/// `adb push`-able external copy (for testing without an APK rebuild), else
+/// extracts the copy bundled in the APK assets, else the (empty) internal dir
+/// so the engine shows its missing-resources screen.
+fn resolve_resources(app: &AndroidApp, home: &std::path::Path, internal: &std::path::Path) -> std::path::PathBuf {
+    if has_prepared_resources(internal) {
+        log::info!("NCLR: using internal resources at {}", internal.display());
+        return internal.to_path_buf();
+    }
+    let mut external = Vec::new();
+    if let Some(dir) = app.external_data_path() {
+        external.push(dir.join("horizon").join("resources"));
+    }
+    external.push(std::path::PathBuf::from(
+        "/sdcard/Android/data/top.nclauncher.android/files/horizon/resources",
+    ));
+    for dir in &external {
+        if has_prepared_resources(dir) {
+            log::info!("NCLR: using external resources at {}", dir.display());
+            return dir.clone();
+        }
+    }
+    match extract_resources_from_assets(app, internal) {
+        Ok(_) if has_prepared_resources(internal) => {
+            log::info!("NCLR: using resources extracted from the APK at {}", internal.display());
+        }
+        Ok(_) => log::warn!("NCLR: asset extraction finished but horizon-resources.json is still missing"),
+        Err(error) => log::warn!("NCLR: no bundled resources to extract ({error})"),
+    }
+    let _ = home;
+    internal.to_path_buf()
+}
+
 #[unsafe(no_mangle)]
 pub fn android_main(app: AndroidApp) {
     init_logging();
@@ -226,8 +327,8 @@ pub fn android_main(app: AndroidApp) {
         log::error!("NCLR: Android supplied no application data directory");
         return;
     };
-    let (resources, game_dir) = resource_dirs(&home);
-    for dir in [&resources, &game_dir] {
+    let (internal_resources, game_dir) = resource_dirs(&home);
+    for dir in [&internal_resources, &game_dir] {
         if let Err(error) = std::fs::create_dir_all(dir) {
             log::error!("NCLR: cannot create {}: {error}", dir.display());
             return;
@@ -235,6 +336,7 @@ pub fn android_main(app: AndroidApp) {
     }
     apply_android_env_defaults();
     load_env_override(&home, &app);
+    let resources = resolve_resources(&app, &home, &internal_resources);
     let resources_c = match CString::new(resources.to_string_lossy().as_bytes()) {
         Ok(value) => value,
         Err(_) => return,
