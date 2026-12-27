@@ -44,7 +44,16 @@ pub fn thread_bytes() -> usize {
 
 /// Spawn guarantees the reservation even on platforms without a stack-size query.
 pub fn builder() -> std::thread::Builder {
-    std::thread::Builder::new().stack_size(thread_bytes())
+    // Bionic maps a guard page next to an explicit stack and reports that mapping;
+    // ask for a spare MiB so the measured size still covers `thread_bytes()`.
+    #[cfg(target_os = "android")]
+    {
+        std::thread::Builder::new().stack_size(thread_bytes() + 1024 * 1024)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        std::thread::Builder::new().stack_size(thread_bytes())
+    }
 }
 
 /// Starts a thread that may enter a guest: guest-sized and named `name`, and in debug builds it
@@ -152,6 +161,24 @@ fn run_with_ios_stack(room: Option<usize>, body: impl FnOnce() -> i32) -> std::i
     })?
 }
 
+/// Android: the NativeActivity main thread keeps a small libc stack that the
+/// engine cannot grow in place, so it maps a guarded guest-sized stack on the
+/// same thread (the looper must stay on the main thread) and registers its
+/// bounds, so `check_current` on this thread judges the mapped stack instead
+/// of the 2 MiB bionic one.
+#[cfg(target_os = "android")]
+pub fn run_android_main(body: impl FnOnce() -> i32) -> std::io::Result<i32> {
+    let size = thread_bytes() + HOST_HEADROOM;
+    on_new_stack(size, |stack| {
+        eprintln!(
+            "Horizon: Android main stack: guarded, {} MiB reserved",
+            (stack.end - stack.start) >> 20
+        );
+        check_current().map_err(std::io::Error::other)?;
+        Ok(body())
+    })?
+}
+
 thread_local! {
     /// The stack `on_new_stack` switched this thread to, as (start, end), or (0, 0) on its own.
     /// It scopes `check_current`'s cache and tells `inspect_current` the switched stack's bounds.
@@ -164,8 +191,8 @@ thread_local! {
 /// Runs `body` on this same thread on a new stack of `size` bytes above a guard, then returns its
 /// result here, or resumes its panic here. `body` gets the new stack's usable range.
 #[cfg(all(
-    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", test))),
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", target_os = "android", test))),
+    any(target_vendor = "apple", all(test, target_os = "linux"), target_os = "android")
 ))]
 fn on_new_stack<R>(
     size: usize,
@@ -179,8 +206,8 @@ fn on_new_stack<R>(
 /// taken on it that walks past its first frame by the stack pointer reads zeros, which end the
 /// walk, not unmapped memory. Unmapped when dropped.
 #[cfg(all(
-    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", test))),
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", target_os = "android", test))),
+    any(target_vendor = "apple", all(test, target_os = "linux"), target_os = "android")
 ))]
 struct MappedStack {
     base: *mut libc::c_void,
@@ -189,8 +216,8 @@ struct MappedStack {
 }
 
 #[cfg(all(
-    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", test))),
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", target_os = "android", test))),
+    any(target_vendor = "apple", all(test, target_os = "linux"), target_os = "android")
 ))]
 impl MappedStack {
     fn new(size: usize) -> std::io::Result<Self> {
@@ -225,8 +252,8 @@ impl MappedStack {
 }
 
 #[cfg(all(
-    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", test))),
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", target_os = "android", test))),
+    any(target_vendor = "apple", all(test, target_os = "linux"), target_os = "android")
 ))]
 impl Drop for MappedStack {
     fn drop(&mut self) {
@@ -239,8 +266,8 @@ impl Drop for MappedStack {
 /// body checks afresh, and whatever the body cached is dropped on the way out, so a later switch
 /// to a mapping at the same address checks afresh too.
 #[cfg(all(
-    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", test))),
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", target_os = "android", test))),
+    any(target_vendor = "apple", all(test, target_os = "linux"), target_os = "android")
 ))]
 fn on_stack<R>(mapped: &MappedStack, body: impl FnOnce(std::ops::Range<usize>) -> R) -> R {
     let stack = mapped.stack.clone();
@@ -274,8 +301,8 @@ fn on_stack<R>(mapped: &MappedStack, body: impl FnOnce(std::ops::Range<usize>) -
 /// `top` must be the 16-byte aligned end of writable memory deep enough for `run`, and `run`
 /// must not unwind.
 #[cfg(all(
-    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", test))),
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", target_os = "android", test))),
+    any(target_vendor = "apple", all(test, target_os = "linux"), target_os = "android")
 ))]
 unsafe fn call_on_stack(top: usize, run: &mut &mut dyn FnMut()) {
     extern "C" fn enter(run: *mut std::ffi::c_void) {
@@ -413,7 +440,7 @@ pub fn check_current() -> Result<(), &'static str> {
 
 /// A refusal naming what was measured. Leaked once per refusing thread: `check_current` keeps it
 /// for the thread's life.
-#[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows))]
 fn refuse(why: String) -> Result<(), &'static str> {
     Err(Box::leak(
         format!("GuestStackUnavailable: {why}").into_boxed_str(),
@@ -421,12 +448,12 @@ fn refuse(why: String) -> Result<(), &'static str> {
 }
 
 /// A refusal where nothing could be measured: the reason, and the requirement.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn unmeasured(why: &str) -> Result<(), &'static str> {
     refuse(format!("{why}; needs {} KiB", thread_bytes() / 1024))
 }
 
-#[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows))]
 fn too_small(size: usize, measured_by: &str) -> Result<(), &'static str> {
     refuse(format!(
         "the calling thread has {} KiB of stack, needs {} KiB ({measured_by})",
@@ -437,8 +464,8 @@ fn too_small(size: usize, measured_by: &str) -> Result<(), &'static str> {
 
 fn inspect_current() -> Result<(), &'static str> {
     #[cfg(all(
-        any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", test))),
-        any(target_vendor = "apple", all(test, target_os = "linux"))
+        any(target_arch = "x86_64", all(target_arch = "aarch64", any(target_os = "ios", target_os = "android", test))),
+        any(target_vendor = "apple", all(test, target_os = "linux"), target_os = "android")
     ))]
     {
         // On a stack on_new_stack allocated, its bounds are known: no platform query describes it.
@@ -456,7 +483,7 @@ fn inspect_current() -> Result<(), &'static str> {
             };
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         // SAFETY: gettid only reads this thread's id.
         let tid = unsafe { libc::syscall(libc::SYS_gettid) };
@@ -555,15 +582,15 @@ fn inspect_current() -> Result<(), &'static str> {
             return too_small(high - low, "GetCurrentThreadStackLimits");
         }
     }
-    #[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows)))]
     return Err("GuestStackUnavailable: stack inspection is unsupported on this platform");
-    #[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows))]
     Ok(())
 }
 
 /// Whether the caller is the main thread (its thread id is the process id); `None` when the
 /// thread-id query failed (a negative result, as under a seccomp filter that refuses it).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn is_main_thread(tid: libc::c_long, pid: libc::c_long) -> Option<bool> {
     (tid >= 0).then_some(tid == pid)
 }
@@ -573,7 +600,7 @@ fn is_main_thread(tid: libc::c_long, pid: libc::c_long) -> Option<bool> {
 /// the mapping below it from `/proc/self/maps`, and where the arguments and environment end (the
 /// initial stack pointer, `startstack`) from `/proc/self/stat`. The answer doesn't depend on how
 /// deep the caller is, so `check_current` may cache it. Returns the room and what bounds it.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn main_thread_room() -> Result<(usize, String), String> {
     let mut limit = libc::rlimit {
         rlim_cur: 0,
@@ -624,7 +651,7 @@ fn main_thread_room() -> Result<(usize, String), String> {
 
 /// `startstack`, field 28 of `/proc/self/stat`. The fields after the command name, which ends at
 /// the last ')', start at field 3.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn start_stack(stat: &[u8]) -> Option<usize> {
     let after_name = &stat[stat.iter().rposition(|&byte| byte == b')')? + 1..];
     std::str::from_utf8(after_name)
@@ -639,7 +666,7 @@ fn start_stack(stat: &[u8]) -> Option<usize> {
 /// its own end), so `below <= address < end`; `None` also when a row before it is malformed or out
 /// of order. The path field must be exactly the pseudo-name: a file may be called
 /// `/opt/horizon-[stack]`. Mapped file names need not be UTF-8, so the rows are read as bytes.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn stack_row(maps: &[u8], address: usize) -> Option<(usize, usize)> {
     let mut below = 0;
     for line in maps
@@ -664,7 +691,7 @@ fn stack_row(maps: &[u8], address: usize) -> Option<(usize, usize)> {
     None
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[derive(Debug, PartialEq)]
 enum StackBound {
     /// `RLIMIT_STACK`: mm/mmap.c `acct_stack_growth` counts the whole stack, top to lowest address.
@@ -676,7 +703,7 @@ enum StackBound {
 /// Room left below `used_from` on a stack whose top is `top`. The kernel lets the stack grow to
 /// `soft_limit` bytes in all, the pages above `used_from` included, and never to within
 /// `guard_gap` of the mapping that ends at `below`. The gap bounds only the mapping, not the limit.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn main_stack_room(
     soft_limit: usize,
     below: usize,
@@ -886,7 +913,7 @@ mod tests {
             .unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn main_stack_is_judged_by_its_limit() {
         use super::StackBound::{Limit, MappingBelow};
@@ -918,7 +945,7 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn only_the_stack_pseudo_row_is_the_stack() {
         let maps: &[u8] = b"00400000-00500000 r-xp 00000000 08:01 1234       /opt/horizon-[stack]
@@ -944,7 +971,7 @@ mod tests {
         assert_eq!(super::stack_row(inverted, 0x7f02_0000), None);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn a_failed_thread_id_query_is_not_a_worker() {
         assert_eq!(super::is_main_thread(-1, 42), None);
@@ -952,7 +979,7 @@ mod tests {
         assert_eq!(super::is_main_thread(43, 42), Some(false));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn startstack_is_read_after_the_command_name() {
         // A command name may hold spaces and ')'.
