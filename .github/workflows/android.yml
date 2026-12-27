@@ -71,7 +71,7 @@ jobs:
           export AR_aarch64_linux_android="$TC/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_TLS_LINKER="$CC29"
           export RUSTC_BOOTSTRAP=1
-          cargo build -p horizon-android --target "$TARGET_SPEC" -Z build-std=std,panic_unwind
+          cargo build -p horizon-android -Zjson-target-spec --target "$TARGET_SPEC" -Z build-std=std,panic_unwind
           ls -lh target/aarch64-linux-android-tls/debug/libhorizon_android.so
 
       - name: Pack and sign APK
