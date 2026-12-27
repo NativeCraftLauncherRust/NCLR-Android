@@ -34,6 +34,62 @@ pub fn resource_dirs(home: &std::path::Path) -> (std::path::PathBuf, std::path::
     )
 }
 
+/// Defaults for engine environment variables on Android, applied before an
+/// optional override file is read. `HORIZON_MESH_TUNE=default` skips the
+/// one-time on-device mesh-shader calibration benchmark at renderer startup:
+/// on the Adreno 512 (Redmi Note 7 / sdm660) its first draws crashed inside
+/// the vendor Vulkan driver (`vulkan.sdm660.so`, `vkCmdDrawIndexed`).
+fn apply_android_env_defaults() {
+    for (key, value) in [("HORIZON_MESH_TUNE", "default")] {
+        if std::env::var_os(key).is_none() {
+            // SAFETY: called at the start of `android_main`, before the engine
+            // spawns any thread.
+            unsafe { std::env::set_var(key, value) };
+        }
+    }
+}
+
+/// Reads `KEY=VALUE` lines from `horizon-android.env` and sets them as engine
+/// environment variables. Looked up in the app's internal files dir, then its
+/// external files dir, then the shared `/sdcard/Android/data/<pkg>/files` path
+/// (pushable with plain adb), so flags can be switched without a rebuild.
+/// Recognised keys include `HORIZON_GRAPHICS_API` (auto/vulkan/opengl) and
+/// `HORIZON_MESH_TUNE` (auto/default/rebench).
+fn load_env_override(home: &std::path::Path, app: &AndroidApp) {
+    let mut candidates = vec![home.join("horizon-android.env")];
+    if let Some(external) = app.external_data_path() {
+        candidates.push(external.join("horizon-android.env"));
+    }
+    candidates.push(std::path::PathBuf::from(
+        "/sdcard/Android/data/top.nclauncher.android/files/horizon-android.env",
+    ));
+    let Some(path) = candidates.iter().find(|p| p.is_file()) else {
+        log::info!("NCLR: no horizon-android.env override found");
+        return;
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        log::warn!("NCLR: cannot read {}", path.display());
+        return;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        if key.is_empty() {
+            continue;
+        }
+        // SAFETY: called at the start of `android_main`, before the engine
+        // spawns any thread.
+        unsafe { std::env::set_var(key, value) };
+        log::info!("NCLR: env {key}={value} (from {})", path.display());
+    }
+}
+
 const STACK_GUARD_BYTES: usize = 64 * 1024;
 /// Size of the stack the engine runs on.
 const ENGINE_STACK_BYTES: usize = 128 * 1024 * 1024;
@@ -177,6 +233,8 @@ pub fn android_main(app: AndroidApp) {
             return;
         }
     }
+    apply_android_env_defaults();
+    load_env_override(&home, &app);
     let resources_c = match CString::new(resources.to_string_lossy().as_bytes()) {
         Ok(value) => value,
         Err(_) => return,
