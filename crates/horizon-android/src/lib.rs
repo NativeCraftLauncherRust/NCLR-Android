@@ -47,6 +47,16 @@ fn apply_android_env_defaults() {
             unsafe { std::env::set_var(key, value) };
         }
     }
+    // The engine runs on a 128 MiB mmap'd stack; ART still believes this thread
+    // has its original ~2 MiB stack, so any JNI call from it aborts with
+    // `StackOverflowError: stack size 2047KB`. Opening the audio output goes
+    // through cpal's AAudio/Java interface and hit exactly that, so audio stays
+    // off until the engine runs on a thread ART knows about. `HORIZON_AUDIO=1`
+    // in `horizon-android.env` opts back in for testing.
+    if std::env::var_os("HORIZON_NO_AUDIO").is_none() && std::env::var_os("HORIZON_AUDIO").is_none() {
+        // SAFETY: as above.
+        unsafe { std::env::set_var("HORIZON_NO_AUDIO", "1") };
+    }
 }
 
 /// Reads `KEY=VALUE` lines from `horizon-android.env` and sets them as engine
