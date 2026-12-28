@@ -708,7 +708,8 @@ public final class JavaModConverter {
         if (n.contains("lantern")) return "minecraft:lantern";
         if (n.contains("campfire")) return "minecraft:campfire";
         if (n.contains("bars")) return "minecraft:iron_bars";
-        if (n.contains("chain")) return "minecraft:chain";
+        // Horizon has no standalone chain block; iron bars is the closest valid template.
+        if (n.contains("chain")) return "minecraft:iron_bars";
         if (n.contains("brick")) return "minecraft:bricks";
 
         // Fall back to the blockstate's model parent.
