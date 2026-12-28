@@ -186,6 +186,38 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.cranelift-codegen]
 opt-level = 3
+# Android/iOS compile wasm modules inline with Cranelift -> Pulley on device.
+# The umbrella `wasmtime` crate being optimized does not optimize the crates that
+# actually drive Cranelift or run Pulley; without these, an 11 MB mod took
+# minutes to compile at first start on Snapdragon 660 and looked like a hang.
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
+overflow-checks = false
+debug-assertions = false
+[profile.dev.package.wasmtime-environ]
+opt-level = 3
+overflow-checks = false
+debug-assertions = false
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+overflow-checks = false
+debug-assertions = false
+[profile.dev.package.cranelift-entity]
+opt-level = 3
+overflow-checks = false
+debug-assertions = false
+[profile.dev.package.regalloc2]
+opt-level = 3
+overflow-checks = false
+debug-assertions = false
+[profile.dev.package.cranelift-bforest]
+opt-level = 3
+overflow-checks = false
+debug-assertions = false
+[profile.dev.package.pulley-interpreter]
+opt-level = 3
+overflow-checks = false
+debug-assertions = false
 
 # Packaging validates each real module repeatedly. Optimize the validator, not
 # the fixture or guest code (which use their separate horizon-wasm profile).
