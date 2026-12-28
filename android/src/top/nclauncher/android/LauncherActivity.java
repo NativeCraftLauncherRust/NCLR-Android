@@ -858,7 +858,48 @@ public class LauncherActivity extends Activity {
         return n;
     }
 
+    private void ensureWasmStdAssets() {
+        try {
+            File dir = new File(getFilesDir(), "horizon/wasm-std");
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            // Keep parity with iOS: the manifest lists the current std plus the three
+            // historical numeric-SDK members; all of them must be staged on device.
+            String[] names = {
+                    "manifest.json",
+                    "horizon-wasm-std-1.99.1.wasm",
+                    "horizon-wasm-std-69ab572-legacy.wasm",
+                    "horizon-wasm-std-1.99.1_legacy-darwin.wasm",
+                    "horizon-wasm-std-1.99.1_legacy-linux.wasm"
+            };
+            for (String name : names) {
+                File out = new File(dir, name);
+                if (out.isFile() && out.length() > 0) continue;
+                InputStream in = null;
+                try {
+                    in = getAssets().open("horizon-wasm-std/" + name);
+                    File tmp = new File(dir, name + ".hpart");
+                    FileOutputStream fo = new FileOutputStream(tmp);
+                    try {
+                        fo.write(readAll(in));
+                        fo.flush();
+                    } finally {
+                        fo.close();
+                    }
+                    if (out.exists()) out.delete();
+                    if (!tmp.renameTo(out)) tmp.delete();
+                } catch (Exception missing) {
+                    android.util.Log.w("NCLR-Launcher", "wasm std asset missing: " + name, missing);
+                } finally {
+                    if (in != null) try { in.close(); } catch (Exception ignored) {}
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.w("NCLR-Launcher", "copy wasm std assets failed", e);
+        }
+    }
+
     private void launchGame() {
+        ensureWasmStdAssets();
         try {
             Intent intent = new Intent();
             intent.setClassName(getPackageName(), "android.app.NativeActivity");
