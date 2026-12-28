@@ -2088,6 +2088,8 @@ struct Game<'a> {
     mods: mods::ModsState,
     /// The in-game browser's worker, separate from the cloneable reload inputs.
     mod_jobs: mod_browser::Jobs,
+    /// NCLR account and resource center workers (`nclr_center`).
+    nclr_jobs: nclr_center::Jobs,
     /// Every item and recipe, for mods (`game/modding/native_recipes.rs`), made once.
     recipe_tables: native_recipes::RecipeTables,
     /// The item panel beside container screens (`game/modding/native_panel.rs`).
@@ -12395,6 +12397,7 @@ impl<'a> Game<'a> {
             pvp: Default::default(),
             mods: mod_sources,
             mod_jobs: Default::default(),
+            nclr_jobs: Default::default(),
             recipe_tables: Default::default(),
             panel: Default::default(),
             native_shaders: Default::default(),

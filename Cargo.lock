@@ -2645,6 +2645,7 @@ dependencies = [
  "horizon-client",
  "horizon-guest-stack",
  "horizon-ios",
+ "horizon-mod-package",
  "jni 0.21.1",
  "libc",
  "log",

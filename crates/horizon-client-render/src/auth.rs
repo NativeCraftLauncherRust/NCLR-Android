@@ -5,7 +5,7 @@
 //! process's memory: it is never logged, printed or written anywhere.
 use std::{
     path::Path,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, RwLock},
     time::{Duration, SystemTime},
 };
 
@@ -138,11 +138,19 @@ impl AuthSession {
     }
 }
 
-static CURRENT: OnceLock<Arc<AuthSession>> = OnceLock::new();
+static CURRENT: RwLock<Option<Arc<AuthSession>>> = RwLock::new(None);
 
-/// The account this game was started with (set once at start).
+/// The account this game was started with (or switched to in the NCLR account
+/// page). Can be replaced at runtime.
 pub fn set_current(session: AuthSession) {
-    let _ = CURRENT.set(Arc::new(session));
+    if let Ok(mut slot) = CURRENT.write() {
+        *slot = Some(Arc::new(session));
+    }
+}
+pub fn clear_current() {
+    if let Ok(mut slot) = CURRENT.write() {
+        *slot = None;
+    }
 }
 pub fn current() -> Option<Arc<AuthSession>> {
     game_account().filter(|session| session.yggdrasil_api.is_none())
@@ -151,7 +159,7 @@ pub fn current() -> Option<Arc<AuthSession>> {
 /// The selected game identity can also use a community session. Microsoft
 /// services (Realms, chat keys, social and cosmetics) use `current()`.
 pub fn game_account() -> Option<Arc<AuthSession>> {
-    CURRENT.get().cloned()
+    CURRENT.read().ok().and_then(|slot| slot.clone())
 }
 
 /// The longest wait a `Retry-After` header may ask for: enough for the

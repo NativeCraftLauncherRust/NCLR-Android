@@ -194,11 +194,11 @@ pub(crate) fn engine_config() -> wasmtime::Config {
     let mut config = wasmtime::Config::new();
     // iOS forbids JIT code pages. Pulley is Wasmtime's portable interpreter and
     // needs no executable memory, so the same modules run on device.
-    #[cfg(any(target_os = "ios", feature = "release-verifier"))]
+    #[cfg(any(target_os = "ios", target_os = "android", feature = "release-verifier"))]
     config
         .target("pulley64")
         .expect("wasmtime supports the pulley64 interpreter target");
-    #[cfg(any(target_os = "ios", feature = "release-verifier"))]
+    #[cfg(any(target_os = "ios", target_os = "android", feature = "release-verifier"))]
     config.parallel_compilation(false);
     // Wasmtime reserves 4 GiB of address space per linear memory by default, a 32 MiB
     // guard on each side of it, and 2 GiB more when growth relocates it. iOS caps how
@@ -207,7 +207,7 @@ pub(crate) fn engine_config() -> wasmtime::Config {
     // Reserve nothing up front: the group's declared maximum (wasm-memory.patch) stays
     // the only limit, and memory grows by relocating. Pulley bounds-checks every access
     // anyway, so the guard regions buy nothing here.
-    #[cfg(any(target_os = "ios", feature = "release-verifier"))]
+    #[cfg(any(target_os = "ios", target_os = "android", feature = "release-verifier"))]
     config
         .memory_reservation(0)
         .memory_reservation_for_growth(0)

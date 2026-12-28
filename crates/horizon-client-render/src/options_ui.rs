@@ -49,6 +49,32 @@ pub static HORIZON_EXTRAS: std::sync::atomic::AtomicBool = std::sync::atomic::At
 fn horizon_extras() -> bool {
     HORIZON_EXTRAS.load(std::sync::atomic::Ordering::Relaxed)
 }
+/// Grey wrapped lines for a plain string (no translation key).
+fn push_note_text(rows: &mut Vec<Row>, text: &str, width: usize, max_lines: usize) {
+    for line in crate::nclr_center::wrap_text(text, width, max_lines) {
+        rows.push(Row::Note(line));
+    }
+}
+/// A message line with a short prefix; continuation lines are indented plain text.
+fn push_note_message(
+    rows: &mut Vec<Row>,
+    text: &str,
+    ok: bool,
+    width: usize,
+    max_lines: usize,
+) {
+    let prefix = if ok { "提示：" } else { "错误：" };
+    for (i, line) in crate::nclr_center::wrap_text(text, width.saturating_sub(3), max_lines)
+        .into_iter()
+        .enumerate()
+    {
+        rows.push(Row::Note(if i == 0 {
+            format!("{prefix}{line}")
+        } else {
+            line
+        }));
+    }
+}
 /// `text` cut into lines of at most `width` characters, at spaces where it has them.
 pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
@@ -1642,6 +1668,33 @@ pub enum Page {
     /// The built-in music tracks, by situation: play one, turn any off
     /// (vanilla's `minecraft:audio/background_music` pools).
     Music,
+    /// NCLR account sign-in (Microsoft device code, offline mode, Azure Client ID).
+    Account,
+    /// NCLR resource center: mods from the NCLR community, shaders and resource
+    /// packs from Modrinth.
+    ResourceCenter,
+}
+
+/// What a click on the NCLR account or resource center page asks for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum NclrAct {
+    AccountMicrosoft,
+    AccountOffline,
+    AccountLogout,
+    AccountEditClientId,
+    AccountKey(char),
+    AccountBackspace,
+    AccountSaveClientId,
+    AccountCancelClientId,
+    AccountCopyClientId,
+    AccountCopyCode,
+    AccountCopyUri,
+    AccountCancelLogin,
+    ResourceKind(crate::nclr_center::ResourceKind),
+    ResourceRefresh,
+    ResourceOpen(usize),
+    ResourceBack,
+    ResourceInstall(usize),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Act {
@@ -1683,6 +1736,8 @@ pub(crate) enum Act {
     PlayMusicTrack(String, String),
     /// The Music page: turn this track off, or back on.
     MusicTrackOn(String, bool),
+    /// NCLR account / resource center actions.
+    Nclr(NclrAct),
 }
 #[derive(Clone, Debug, PartialEq)]
 enum WKind {
@@ -1858,6 +1913,24 @@ pub enum Event {
     OpenStudioFolder,
     /// Start playback from the selected Studio recording.
     OpenStudioReplay(std::path::PathBuf),
+    /// Load the saved NCLR account / Azure Client ID into the account page.
+    NclrAccountLoad,
+    /// Save the Azure Client ID the account page's keypad entered.
+    NclrClientIdSaved,
+    /// Start the Microsoft device-code sign-in.
+    NclrAccountLogin,
+    /// Cancel a sign-in that is waiting for the browser.
+    NclrAccountCancel,
+    /// Sign out of the active account.
+    NclrAccountLogout,
+    /// Switch to offline mode (single-player only).
+    NclrAccountOffline,
+    /// Load the current resource tab's list (mods / shaders / resource packs).
+    NclrResourcesLoad,
+    /// Load the open resource project's details and versions.
+    NclrResourceDetails,
+    /// Download and install version `.0` (index into `nclr_resources.details.versions`).
+    NclrResourceInstall(usize),
 }
 /// A row of the Music page: the track, and the pool it is played from.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1913,6 +1986,10 @@ pub struct OptionsUi {
     pub(crate) settings_search: ui::EditBox,
     /// Browse mods: the registry's projects, filled by the game.
     pub mod_browser: crate::mod_browser::ModBrowser,
+    /// NCLR account page state (filled by `nclr_center` jobs).
+    pub nclr_account: crate::nclr_center::AccountUi,
+    /// NCLR resource center state (filled by `nclr_center` jobs).
+    pub nclr_resources: crate::nclr_center::ResourcesUi,
     /// The project whose page is open (`Page::ModProject`).
     pub mod_project: String,
     /// The line about mods that wait for a restart to switch, for Browse mods' message.
@@ -2048,6 +2125,8 @@ impl Default for OptionsUi {
             language_search: search,
             settings_search,
             mod_browser: Default::default(),
+            nclr_account: Default::default(),
+            nclr_resources: Default::default(),
             mod_project: String::new(),
             mods_note: None,
             mods_screen: None,
@@ -2171,6 +2250,8 @@ enum Row {
     /// A line of grey text (a path).
     Note(String),
     Buttons(Widget, Option<Widget>),
+    /// Several equal-height widgets side by side, centred as a group.
+    Columns(Vec<Widget>),
 }
 /// `Options.directionalAudio`: a tooltip per displayed value.
 fn directional_audio_tooltip(enabled: bool) -> &'static str {
@@ -2425,7 +2506,7 @@ impl OptionsUi {
         self.settings_search.focused
             && matches!(
                 self.page(),
-                Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+                Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser | Page::ResourceCenter
             )
     }
     pub fn page(&self) -> Page {
@@ -2715,7 +2796,7 @@ impl OptionsUi {
         self.can_change_value = false;
         if matches!(
             page,
-            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser | Page::ResourceCenter
         ) {
             self.settings_search.set_value("");
             self.settings_search.focused = false;
@@ -2825,6 +2906,8 @@ impl OptionsUi {
             Page::SplitProfiles => "horizon.pages.split_profiles",
             Page::SplitSetup => "horizon.pages.split_setup",
             Page::Music => "horizon.pages.music",
+            Page::Account => "nclr.account.title",
+            Page::ResourceCenter => "nclr.resource.title",
         }
     }
     fn scrollbar_x(&self, width: f32) -> f32 {
@@ -2862,6 +2945,10 @@ impl OptionsUi {
                     filtered.push(Row::Buttons(a, b));
                     continue;
                 }
+                Row::Columns(w) => {
+                    filtered.push(Row::Columns(w));
+                    continue;
+                }
                 _ => Vec::new(),
             };
             if !visible.is_empty() {
@@ -2873,6 +2960,539 @@ impl OptionsUi {
             }
         }
         filtered
+    }
+
+    /// NCLR account page: current account, login methods, and the Azure Client ID
+/// keypad. Rows are plain Chinese text so they read the same in every language.
+    fn nclr_account_rows(&self) -> Vec<Row> {
+        use crate::nclr_center::{
+            AccountPhase, client_id_looks_valid, mask_client_id, wrap_text,
+        };
+        let ui = &self.nclr_account;
+        let mut rows = Vec::new();
+        match &ui.phase {
+            AccountPhase::Idle => {}
+            AccountPhase::Starting => {
+                rows.push(Row::Note("正在向 Microsoft 申请设备登录代码…".into()));
+            }
+            AccountPhase::Waiting {
+                user_code,
+                verification_uri,
+            } => {
+                rows.push(Row::Heading("nclr.account.waiting".into()));
+                rows.push(Row::Note("请用手机或电脑浏览器打开下面的网址：".into()));
+                rows.push(Row::Note(verification_uri.clone()));
+                rows.push(Row::Note(format!("输入一次性代码：{user_code}")));
+                rows.push(Row::Columns(vec![
+                    button(
+                        0.0,
+                        0.0,
+                        98.0,
+                        Text::literal("复制代码"),
+                        Act::Nclr(NclrAct::AccountCopyCode),
+                    ),
+                    button(
+                        0.0,
+                        0.0,
+                        98.0,
+                        Text::literal("复制网址"),
+                        Act::Nclr(NclrAct::AccountCopyUri),
+                    ),
+                    button(
+                        0.0,
+                        0.0,
+                        98.0,
+                        Text::literal("取消登录"),
+                        Act::Nclr(NclrAct::AccountCancelLogin),
+                    ),
+                ]));
+                rows.push(Row::Note("完成网页授权后会自动返回游戏，请保持此页面打开。".into()));
+            }
+            AccountPhase::Finishing => {
+                rows.push(Row::Note("网页已授权，正在获取 Minecraft 档案…".into()));
+            }
+        }
+        if let Some((text, ok)) = &ui.message {
+            push_note_message(&mut rows, text, *ok, 52, 4);
+        }
+        if matches!(ui.phase, AccountPhase::Idle) {
+            rows.push(Row::Heading("nclr.account.current".into()));
+            match (&ui.active_kind, &ui.active_name) {
+                (Some(kind), Some(name)) => {
+                    let k = if kind == "microsoft" {
+                        "Microsoft 正版"
+                    } else {
+                        "离线模式"
+                    };
+                    rows.push(Row::Note(format!("{name} · {k}")));
+                    if let Some(uuid) = &ui.active_uuid {
+                        if !uuid.is_empty() {
+                            rows.push(Row::Note(format!("UUID：{uuid}")));
+                        }
+                    }
+                    if kind == "microsoft" {
+                        rows.push(Row::Note(
+                            "多人服务器将使用此正版账号加入；重启游戏后生效。".into(),
+                        ));
+                    } else {
+                        rows.push(Row::Note("离线账号仅可用于单人游戏。".into()));
+                    }
+                    rows.push(Row::Columns(vec![button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        Text::literal("退出当前账号"),
+                        Act::Nclr(NclrAct::AccountLogout),
+                    )]));
+                }
+                _ => {
+                    rows.push(Row::Note("尚未登录，当前使用默认离线名字。".into()));
+                }
+            }
+            rows.push(Row::Heading("nclr.account.login_methods".into()));
+            rows.push(Row::Columns(vec![
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("Microsoft 正版登录"),
+                    Act::Nclr(NclrAct::AccountMicrosoft),
+                ),
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("离线模式"),
+                    Act::Nclr(NclrAct::AccountOffline),
+                ),
+            ]));
+            rows.push(Row::Note("离线模式会保存并使用一个离线名字（仅单人）。".into()));
+        }
+        rows.push(Row::Heading("nclr.account.client_id".into()));
+        rows.push(Row::Note(format!(
+            "当前：{}（Azure 应用客户端 ID）",
+            mask_client_id(&ui.client_id)
+        )));
+        if !client_id_looks_valid(&ui.client_id) {
+            rows.push(Row::Note(
+                "尚未配置：Microsoft 登录前必须先填写自己的 Azure Client ID。".into(),
+            ));
+        }
+        if ui.editing_client_id {
+            rows.push(Row::Note(format!(
+                "输入：{}",
+                if ui.client_id_input.is_empty() {
+                    "（空）".to_owned()
+                } else {
+                    ui.client_id_input.clone()
+                }
+            )));
+            for group in [
+                ['1', '2', '3'],
+                ['4', '5', '6'],
+                ['7', '8', '9'],
+                ['0', '-', 'a'],
+                ['b', 'c', 'd'],
+                ['e', 'f', '!'],
+            ] {
+                let mut cols = Vec::new();
+                for ch in group {
+                    if ch == '!' {
+                        cols.push(button(
+                            0.0,
+                            0.0,
+                            98.0,
+                            Text::literal("退格"),
+                            Act::Nclr(NclrAct::AccountBackspace),
+                        ));
+                    } else {
+                        cols.push(button(
+                            0.0,
+                            0.0,
+                            98.0,
+                            Text::literal(ch.to_string()),
+                            Act::Nclr(NclrAct::AccountKey(ch)),
+                        ));
+                    }
+                }
+                rows.push(Row::Columns(cols));
+            }
+            rows.push(Row::Columns(vec![
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("保存 Client ID"),
+                    Act::Nclr(NclrAct::AccountSaveClientId),
+                ),
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("取消"),
+                    Act::Nclr(NclrAct::AccountCancelClientId),
+                ),
+            ]));
+            for line in wrap_text(
+                "Client ID 是 36 位 GUID，只能输入 0-9、a-f 和 -；退格删除最后一位。",
+                52,
+                3,
+            ) {
+                rows.push(Row::Note(line));
+            }
+        } else {
+            let copy_label = if ui.client_id.is_empty() {
+                "复制 Client ID"
+            } else {
+                "复制 Client ID"
+            };
+            rows.push(Row::Columns(vec![
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("编辑 Client ID"),
+                    Act::Nclr(NclrAct::AccountEditClientId),
+                ),
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal(copy_label),
+                    Act::Nclr(NclrAct::AccountCopyClientId),
+                ),
+            ]));
+            for line in wrap_text(
+                "也可把 HORIZON_MSA_CLIENT_ID=你的ClientID 写进 horizon-android.env 后重启游戏。",
+                52,
+                3,
+            ) {
+                rows.push(Row::Note(line));
+            }
+        }
+        rows
+    }
+
+    /// NCLR resource center: tabs (mods / shaders / resource packs), the
+    /// filtered list, or one project's versions.
+    fn nclr_resource_rows(&self) -> Vec<Row> {
+        use crate::nclr_center::{LoadState, ResourceKind, wrap_text};
+        let ui = &self.nclr_resources;
+        let mut rows = Vec::new();
+        let tab = |k: ResourceKind| {
+            let label = if ui.kind == k {
+                format!("● {}", k.tab_label())
+            } else {
+                k.tab_label().to_owned()
+            };
+            button(
+                0.0,
+                0.0,
+                73.0,
+                Text::literal(label),
+                Act::Nclr(NclrAct::ResourceKind(k)),
+            )
+        };
+        rows.push(Row::Columns(vec![
+            tab(ResourceKind::Mods),
+            tab(ResourceKind::Shaders),
+            tab(ResourceKind::Packs),
+            button(
+                0.0,
+                0.0,
+                73.0,
+                Text::literal("刷新"),
+                Act::Nclr(NclrAct::ResourceRefresh),
+            ),
+        ]));
+        if ui.open.is_some() {
+            rows.push(Row::Columns(vec![
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("← 返回列表"),
+                    Act::Nclr(NclrAct::ResourceBack),
+                ),
+                button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    Text::literal("刷新详情"),
+                    Act::Nclr(NclrAct::ResourceRefresh),
+                ),
+            ]));
+            match &ui.detail_status {
+                LoadState::Idle | LoadState::Loading => {
+                    rows.push(Row::Note("正在加载项目详情…".into()));
+                }
+                LoadState::Failed(e) => {
+                    push_note_text(&mut rows, &format!("加载失败：{e}"), 56, 3);
+                }
+                LoadState::Ready => {}
+            }
+            if let Some((msg, ok)) = &ui.message {
+                push_note_message(&mut rows, msg, *ok, 54, 4);
+            }
+            if let Some(d) = &ui.details {
+                let author = if d.author.is_empty() {
+                    "未知作者"
+                } else {
+                    &d.author
+                };
+                rows.push(Row::Note(format!("{} · {}", d.title, author)));
+                let intro = if d.summary.is_empty() {
+                    &d.description
+                } else {
+                    &d.summary
+                };
+                if !intro.is_empty() {
+                    push_note_text(&mut rows, intro, 56, 3);
+                }
+                if !d.description.is_empty() && !d.summary.is_empty() {
+                    rows.push(Row::Heading("nclr.resource.about".into()));
+                    push_note_text(&mut rows, &d.description, 58, 10);
+                }
+                rows.push(Row::Heading("nclr.resource.versions".into()));
+                if d.versions.is_empty() {
+                    rows.push(Row::Note("没有可用版本".into()));
+                }
+                let busy = ui.busy_version.is_some();
+                for (i, v) in d.versions.iter().enumerate() {
+                    let installing = ui.busy_version.as_deref() == Some(v.id.as_str());
+                    let label: String = if installing {
+                        format!("正在下载… {}", v.label)
+                    } else {
+                        v.label.clone()
+                    }
+                    .chars()
+                    .take(46)
+                    .collect();
+                    let wd = button(
+                        0.0,
+                        0.0,
+                        310.0,
+                        Text::literal(label),
+                        Act::Nclr(NclrAct::ResourceInstall(i)),
+                    );
+                    rows.push(Row::Buttons(
+                        if busy { inactive(wd) } else { wd },
+                        None,
+                    ));
+                }
+            } else if matches!(ui.detail_status, LoadState::Ready) {
+                rows.push(Row::Note("没有项目信息".into()));
+            }
+        } else {
+            if let Some((msg, ok)) = &ui.message {
+                push_note_message(&mut rows, msg, *ok, 54, 4);
+            }
+            if ui.busy_version.is_some() {
+                rows.push(Row::Note("正在后台下载并安装，请稍候…".into()));
+            }
+            match &ui.status {
+                LoadState::Idle | LoadState::Loading => {
+                    rows.push(Row::Note("正在加载列表…（首次可能需要几秒）".into()));
+                }
+                LoadState::Failed(e) => {
+                    push_note_text(&mut rows, &format!("加载失败：{e}"), 56, 4);
+                }
+                LoadState::Ready => {
+                    let q = self.settings_search.value.trim().to_lowercase();
+                    let mut shown = 0usize;
+                    for (i, h) in ui.items.iter().enumerate() {
+                        if !q.is_empty()
+                            && !h.title.to_lowercase().contains(&q)
+                            && !h.author.to_lowercase().contains(&q)
+                            && !h.summary.to_lowercase().contains(&q)
+                        {
+                            continue;
+                        }
+                        shown += 1;
+                        let installed = ui.installed_key(&h.key);
+                        let title: String = h.title.chars().take(26).collect();
+                        let author: String = h.author.chars().take(14).collect();
+                        let mut label = format!("{}{}", if installed { "✓ " } else { "" }, title);
+                        if !author.is_empty() {
+                            label.push_str(&format!(" · {author}"));
+                        }
+                        rows.push(Row::Buttons(
+                            button(
+                                0.0,
+                                0.0,
+                                310.0,
+                                Text::literal(label),
+                                Act::Nclr(NclrAct::ResourceOpen(i)),
+                            ),
+                            None,
+                        ));
+                        let line = wrap_text(&h.summary, 60, 1)
+                            .into_iter()
+                            .next()
+                            .unwrap_or_default();
+                        if !line.is_empty() {
+                            let note = if h.downloads > 0 {
+                                format!("下载 {} · {line}", h.downloads)
+                            } else {
+                                line
+                            };
+                            rows.push(Row::Note(note));
+                        }
+                    }
+                    if shown == 0 {
+                        rows.push(Row::Note("没有匹配的内容（可清空搜索词）".into()));
+                    }
+                }
+            }
+        }
+        rows.push(Row::Note(ui.kind.source_note().to_owned()));
+        if ui.kind == ResourceKind::Mods {
+            rows.push(Row::Note("安装后重启游戏生效。".into()));
+        }
+        rows
+    }
+
+    /// A click on the NCLR account or resource center page.
+    fn nclr_action(&mut self, action: &NclrAct, events: &mut Vec<Event>) {
+        use crate::nclr_center::{AccountPhase, clean_client_id, client_id_looks_valid};
+        match action {
+            NclrAct::AccountMicrosoft => {
+                let ui = &mut self.nclr_account;
+                if !matches!(ui.phase, AccountPhase::Idle) {
+                    return;
+                }
+                let cid = clean_client_id(&ui.client_id);
+                if cid.is_empty() || !client_id_looks_valid(&cid) {
+                    ui.editing_client_id = true;
+                    ui.client_id_input = cid;
+                    ui.set_message(
+                        "请先填写有效的 Azure Client ID（36 位 GUID，例如 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx）",
+                        false,
+                    );
+                    self.relayout();
+                    return;
+                }
+                ui.client_id = cid;
+                ui.message = None;
+                events.push(Event::NclrAccountLogin);
+            }
+            NclrAct::AccountOffline => events.push(Event::NclrAccountOffline),
+            NclrAct::AccountLogout => events.push(Event::NclrAccountLogout),
+            NclrAct::AccountEditClientId => {
+                let ui = &mut self.nclr_account;
+                ui.editing_client_id = true;
+                ui.client_id_input = ui.client_id.clone();
+                ui.message = None;
+                self.relayout();
+            }
+            NclrAct::AccountKey(ch) => {
+                let ui = &mut self.nclr_account;
+                if ui.client_id_input.chars().count() < 36 {
+                    ui.client_id_input.push(*ch);
+                }
+                self.relayout();
+            }
+            NclrAct::AccountBackspace => {
+                self.nclr_account.client_id_input.pop();
+                self.relayout();
+            }
+            NclrAct::AccountSaveClientId => {
+                let cleaned = clean_client_id(&self.nclr_account.client_id_input);
+                if !client_id_looks_valid(&cleaned) {
+                    self.nclr_account.set_message(
+                        "Client ID 应为 36 位 GUID（8-4-4-4-12 位十六进制数字与连字符）",
+                        false,
+                    );
+                    self.relayout();
+                    return;
+                }
+                self.nclr_account.client_id = cleaned;
+                self.nclr_account.editing_client_id = false;
+                events.push(Event::NclrClientIdSaved);
+            }
+            NclrAct::AccountCancelClientId => {
+                let ui = &mut self.nclr_account;
+                ui.editing_client_id = false;
+                ui.client_id_input.clear();
+                ui.message = None;
+                self.relayout();
+            }
+            NclrAct::AccountCopyClientId => {
+                let id = clean_client_id(&self.nclr_account.client_id);
+                if id.is_empty() {
+                    self.nclr_account.set_message("还没有保存 Client ID", false);
+                    self.relayout();
+                } else {
+                    events.push(Event::CopyText(id));
+                }
+            }
+            NclrAct::AccountCopyCode => {
+                if let AccountPhase::Waiting { user_code, .. } = &self.nclr_account.phase {
+                    events.push(Event::CopyText(user_code.clone()));
+                }
+            }
+            NclrAct::AccountCopyUri => {
+                if let AccountPhase::Waiting {
+                    verification_uri, ..
+                } = &self.nclr_account.phase
+                {
+                    events.push(Event::CopyText(verification_uri.clone()));
+                }
+            }
+            NclrAct::AccountCancelLogin => events.push(Event::NclrAccountCancel),
+            NclrAct::ResourceKind(kind) => {
+                let kind = *kind;
+                let ui = &mut self.nclr_resources;
+                ui.kind = kind;
+                ui.open = None;
+                ui.open_title.clear();
+                ui.details = None;
+                ui.detail_status = crate::nclr_center::LoadState::Idle;
+                ui.items.clear();
+                ui.status = crate::nclr_center::LoadState::Loading;
+                ui.message = None;
+                self.scroll = 0.0;
+                events.push(Event::NclrResourcesLoad);
+            }
+            NclrAct::ResourceRefresh => {
+                let ui = &mut self.nclr_resources;
+                ui.open = None;
+                ui.details = None;
+                ui.detail_status = crate::nclr_center::LoadState::Idle;
+                ui.items.clear();
+                ui.status = crate::nclr_center::LoadState::Loading;
+                ui.message = None;
+                self.scroll = 0.0;
+                events.push(Event::NclrResourcesLoad);
+            }
+            NclrAct::ResourceOpen(i) => {
+                if let Some(hit) = self.nclr_resources.items.get(*i).cloned() {
+                    let ui = &mut self.nclr_resources;
+                    ui.open = Some(hit.key);
+                    ui.open_title = hit.title;
+                    ui.details = None;
+                    ui.detail_status = crate::nclr_center::LoadState::Loading;
+                    ui.message = None;
+                    self.scroll = 0.0;
+                    events.push(Event::NclrResourceDetails);
+                }
+            }
+            NclrAct::ResourceBack => {
+                let ui = &mut self.nclr_resources;
+                ui.open = None;
+                ui.open_title.clear();
+                ui.details = None;
+                ui.detail_status = crate::nclr_center::LoadState::Idle;
+                ui.message = None;
+                self.scroll = 0.0;
+                self.relayout();
+            }
+            NclrAct::ResourceInstall(i) => {
+                if self.nclr_resources.busy_version.is_none() {
+                    events.push(Event::NclrResourceInstall(*i));
+                }
+            }
+        }
     }
 
     /// Browse mods: what the registry offers this game, by the search box.
@@ -3361,6 +3981,8 @@ impl OptionsUi {
             Page::Font => pairs(&[Opt::ForceUnicode, Opt::JapaneseGlyphs]),
             Page::ModBrowser => self.mod_browser_rows(),
             Page::ModProject => self.mod_project_rows(),
+            Page::Account => self.nclr_account_rows(),
+            Page::ResourceCenter => self.nclr_resource_rows(),
             Page::NativeMod(i) => self.native_rows(s, i),
             Page::Added(_) => Vec::new(),
             _ => {
@@ -3693,7 +4315,7 @@ impl OptionsUi {
         if !drag
             && matches!(
                 self.page(),
-                Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+                Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser | Page::ResourceCenter
             )
         {
             let search = &mut self.settings_search;
@@ -3805,6 +4427,12 @@ impl OptionsUi {
                             if *p == Page::ModBrowser {
                                 events.push(Event::BrowseMods);
                             }
+                            if *p == Page::Account {
+                                events.push(Event::NclrAccountLoad);
+                            }
+                            if *p == Page::ResourceCenter {
+                                events.push(Event::NclrResourcesLoad);
+                            }
                             self.push(*p)
                         }
                         Act::Done => events.extend(self.back(s)),
@@ -3889,6 +4517,7 @@ impl OptionsUi {
                         Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
                         Act::ToggleRecording => events.push(Event::ToggleRecording),
                         Act::ExportRepro => events.push(Event::ExportRepro),
+                        Act::Nclr(a) => self.nclr_action(a, &mut events),
                         Act::None => {}
                     }
                 }
@@ -4866,6 +5495,12 @@ impl OptionsUi {
                             if p == Page::ModBrowser {
                                 events.push(Event::BrowseMods);
                             }
+                            if p == Page::Account {
+                                events.push(Event::NclrAccountLoad);
+                            }
+                            if p == Page::ResourceCenter {
+                                events.push(Event::NclrResourcesLoad);
+                            }
                             self.push(p);
                         }
                         Act::Done => {
@@ -4955,6 +5590,7 @@ impl OptionsUi {
                         Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
                         Act::ToggleRecording => events.push(Event::ToggleRecording),
                         Act::ExportRepro => events.push(Event::ExportRepro),
+                        Act::Nclr(a) => self.nclr_action(&a, &mut events),
                         Act::None => {}
                     }
                     return events;

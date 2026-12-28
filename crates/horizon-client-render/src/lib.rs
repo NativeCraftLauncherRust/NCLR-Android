@@ -103,6 +103,7 @@ pub mod options_file;
 pub mod options_fixes;
 pub mod options_ui;
 pub mod overlay;
+pub mod nclr_center;
 pub mod pack_browser;
 pub mod pack_hooks;
 pub mod pack_options_ui;

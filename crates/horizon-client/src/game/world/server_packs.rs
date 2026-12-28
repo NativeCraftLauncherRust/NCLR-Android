@@ -530,6 +530,7 @@ impl Game<'_> {
         notifiers.retain_mut(|n| n.poll(|toast| self.add_system_toast(toast)));
         self.server_packs.notifiers = notifiers;
         self.drive_mod_browser();
+        self.drive_nclr();
         // A reload waits for the world's resources (`reload_packs`).
         if self.rest_loader.is_some() {
             return;

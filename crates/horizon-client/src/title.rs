@@ -471,6 +471,10 @@ pub enum Action {
     Language,
     /// The Mods screen.
     Mods,
+    /// NCLR account page (Microsoft / offline login).
+    Account,
+    /// NCLR resource center (mods, shaders, resource packs).
+    ResourceCenter,
     /// AccessibilityOnboardingScreen's Music & Sounds button.
     Sounds,
     /// The title's bottom text (`PlainTextButton`): `CreditsAndAttributionScreen`.
@@ -3413,6 +3417,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 Action::None
             }
             (Mode::Main, Some(3)) => Action::Options,
+            (Mode::Main, Some(20)) => Action::Account,
+            (Mode::Main, Some(21)) => Action::ResourceCenter,
             (Mode::Main, Some(7)) => Action::Accessibility,
             (Mode::Main, Some(6)) => Action::Language,
             (Mode::Main, Some(id)) if id >= ADDED_BUTTON_BASE => {

@@ -140,6 +140,10 @@ impl OptionsUi {
             ),
             Row::Buttons(agent, Some(self.extra_button(s, crate::extras::Item::NoAi))),
             Row::Buttons(open("horizon.mods.browse", Page::ModBrowser), None),
+            Row::Buttons(
+                open("nclr.account.title", Page::Account),
+                Some(open("nclr.resource.title", Page::ResourceCenter)),
+            ),
         ];
         self.added_entries(&mut rows);
         rows

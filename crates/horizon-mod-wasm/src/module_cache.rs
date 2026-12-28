@@ -176,10 +176,10 @@ impl ModuleCache {
         engine: &Engine,
         bytes: &[u8],
     ) -> wasmtime::Result<(Module, Source)> {
-        // iOS forbids spawning the compiler child. Without it the budget
+        // iOS and Android forbid spawning the desktop compiler child. Without it the budget
         // cannot be enforced, so compile inline; the cache is also disabled
         // there because the app container rejects the private cache folder.
-        #[cfg(all(unix, not(target_os = "ios")))]
+        #[cfg(all(unix, not(target_os = "ios"), not(target_os = "android")))]
         let child = if cfg!(test) {
             None
         } else {
@@ -188,7 +188,7 @@ impl ModuleCache {
                 self.budget.limit,
             ))
         };
-        #[cfg(any(not(unix), target_os = "ios"))]
+        #[cfg(any(not(unix), target_os = "ios", target_os = "android"))]
         let child = None;
         self.load_with_child(engine, bytes, child)
     }

@@ -67,6 +67,16 @@ impl Game<'_> {
                 self.open_options_at(true, horizon_client::options_ui::Page::Credits)
             }
             Action::Mods => self.open_options_at(true, horizon_client::options_ui::Page::Mods),
+            Action::Account => {
+                self.open_options_at(true, horizon_client::options_ui::Page::Account);
+                let ui = &mut self.ui.options.nclr_account;
+                self.nclr_jobs.ensure_account_loaded(ui);
+            }
+            Action::ResourceCenter => {
+                self.open_options_at(true, horizon_client::options_ui::Page::ResourceCenter);
+                let ui = &mut self.ui.options.nclr_resources;
+                self.nclr_jobs.load_resources(ui);
+            }
             Action::OpenUri(uri) => packs::open_uri(&uri),
             Action::CopyText(text) => {
                 use horizon_client::clipboard::Clipboard;

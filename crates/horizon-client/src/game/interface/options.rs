@@ -693,6 +693,43 @@ impl Game<'_> {
                 }
                 // The website, through ConfirmLinkScreen as other links.
                 Event::OpenModPage(url) => self.confirm_trusted_link(&url, Screen::Options),
+                Event::NclrAccountLoad => {
+                    let ui = &mut self.ui.options.nclr_account;
+                    self.nclr_jobs.ensure_account_loaded(ui);
+                }
+                Event::NclrClientIdSaved => {
+                    let id = self.ui.options.nclr_account.client_id.clone();
+                    let ui = &mut self.ui.options.nclr_account;
+                    self.nclr_jobs.save_client_id(ui, &id);
+                }
+                Event::NclrAccountLogin => {
+                    let ui = &mut self.ui.options.nclr_account;
+                    self.nclr_jobs.login(ui);
+                }
+                Event::NclrAccountCancel => {
+                    let ui = &mut self.ui.options.nclr_account;
+                    self.nclr_jobs.cancel_login(ui);
+                }
+                Event::NclrAccountLogout => {
+                    let ui = &mut self.ui.options.nclr_account;
+                    self.nclr_jobs.logout(ui);
+                }
+                Event::NclrAccountOffline => {
+                    let ui = &mut self.ui.options.nclr_account;
+                    self.nclr_jobs.offline(ui);
+                }
+                Event::NclrResourcesLoad => {
+                    let ui = &mut self.ui.options.nclr_resources;
+                    self.nclr_jobs.load_resources(ui);
+                }
+                Event::NclrResourceDetails => {
+                    let ui = &mut self.ui.options.nclr_resources;
+                    self.nclr_jobs.load_details(ui);
+                }
+                Event::NclrResourceInstall(i) => {
+                    let ui = &mut self.ui.options.nclr_resources;
+                    self.nclr_jobs.install(ui, i);
+                }
                 Event::ListShaderPacks => {
                     let (key, _) = horizon_client::shader_pack_list::resolve(
                         &Self::shader_packs_dir(),

@@ -101,7 +101,7 @@ impl OptionsUi {
         let cx = (w / 2.0).floor();
         if matches!(
             page,
-            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser | Page::ResourceCenter
         ) {
             // Leave room for the preview button on narrow GUIs.
             self.settings_search.x = if page == Page::KeyBinds {
@@ -601,12 +601,12 @@ impl OptionsUi {
             // Drawn by `pack_screen` and `mods_screen`.
             Page::Packs | Page::Mods => {}
             _ => {
-                if matches!(page, Page::Video | Page::Controls | Page::ModBrowser) {
+                if matches!(page, Page::Video | Page::Controls | Page::ModBrowser | Page::ResourceCenter) {
                     top = 38.0;
                 }
                 out.push(Widget {
                     x: 0.0,
-                    y: if matches!(page, Page::Video | Page::Controls | Page::ModBrowser) {
+                    y: if matches!(page, Page::Video | Page::Controls | Page::ModBrowser | Page::ResourceCenter) {
                         4.0
                     } else {
                         12.0
@@ -684,6 +684,20 @@ impl OptionsUi {
                                 b.x = cx + 5.0;
                                 b.y = y + 2.0;
                                 out.push(b);
+                            }
+                            y += 25.0;
+                        }
+                        Row::Columns(widgets) => {
+                            let n = widgets.len() as f32;
+                            let gap = 4.0;
+                            let total = widgets.iter().map(|w| w.w).sum::<f32>()
+                                + gap * (n - 1.0).max(0.0);
+                            let mut x = cx - total / 2.0;
+                            for mut wd in widgets {
+                                wd.x = x;
+                                wd.y = y + 2.0;
+                                x += wd.w + gap;
+                                out.push(wd);
                             }
                             y += 25.0;
                         }

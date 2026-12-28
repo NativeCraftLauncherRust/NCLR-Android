@@ -3,22 +3,35 @@
     package="top.nclauncher.android">
     <application
         android:label="@string/app_name"
-        android:hasCode="false"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="true"
         android:debuggable="true"
         android:allowBackup="false"
-        android:extractNativeLibs="true">
+        android:extractNativeLibs="true"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity
-            android:name="android.app.NativeActivity"
+            android:name="top.nclauncher.android.LauncherActivity"
             android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher"
             android:exported="true"
-            android:screenOrientation="landscape"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection|locale"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
-            <meta-data android:name="android.app.lib_name" android:value="horizon_android" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+        <activity
+            android:name="android.app.NativeActivity"
+            android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection|locale"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+            <meta-data android:name="android.app.lib_name" android:value="horizon_android" />
         </activity>
     </application>
     <uses-permission android:name="android.permission.INTERNET" />

@@ -124,16 +124,20 @@ impl Inventory {
     }
 
     pub(crate) fn installed() -> Self {
-        match std::env::current_exe() {
-            Ok(exe) => Self::read(
-                &exe.with_file_name("horizon-wasm-std"),
-                &exe.with_file_name("horizon-wasm-std.wasm"),
-            ),
-            Err(error) => Self {
-                diagnostics: vec![format!("current executable path: {error}")],
-                ..Self::default()
-            },
-        }
+        let exe = match std::env::current_exe() {
+            Ok(exe) => exe,
+            Err(error) => {
+                return Self {
+                    diagnostics: vec![format!("current executable path: {error}")],
+                    ..Self::default()
+                };
+            }
+        };
+        let directory = std::env::var_os("HORIZON_WASM_STD_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| exe.with_file_name("horizon-wasm-std"));
+        let legacy = exe.with_file_name("horizon-wasm-std.wasm");
+        Self::read(&directory, &legacy)
     }
 
     pub(crate) fn load(
@@ -231,3 +235,4 @@ mod tests {
         );
     }
 }
+

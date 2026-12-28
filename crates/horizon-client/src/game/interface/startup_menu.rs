@@ -59,6 +59,8 @@ pub(super) struct StartupMenu {
     pub reload_packs: bool,
     /// Browse mods' worker (`mod_browser`).
     mod_jobs: super::mod_browser::Jobs,
+    /// NCLR accounts & resource center worker.
+    nclr_jobs: super::nclr_center::Jobs,
     perf: horizon_client::telemetry::Session,
 }
 
@@ -197,6 +199,7 @@ impl StartupMenu {
         game.pending_entry = self.pending.take();
         game.perf = std::mem::take(&mut self.perf);
         game.mod_jobs = std::mem::take(&mut self.mod_jobs);
+        game.nclr_jobs = std::mem::take(&mut self.nclr_jobs);
         game.cursor = self.cursor;
         game.modifiers = self.modifiers;
         game.physical_keys = std::mem::take(&mut self.physical_keys);
@@ -589,6 +592,7 @@ impl Loading {
             }
         }
         self.drive_menu_mod_browser();
+        self.drive_menu_nclr();
         self.restart_menu_resources()
     }
     /// The startup menu's Browse mods, as `Game::drive_mod_browser`.
@@ -604,6 +608,26 @@ impl Loading {
         }
         if installed {
             self.settings.save(&Game::options_path());
+        }
+    }
+    /// The startup menu's NCLR account and resource center, as `Game::drive_nclr`.
+    fn drive_menu_nclr(&mut self) {
+        let outcome = {
+            let menu = &mut self.menu;
+            menu.nclr_jobs.poll(
+                &mut menu.options.nclr_account,
+                &mut menu.options.nclr_resources,
+            )
+        };
+        if outcome.changed {
+            self.menu.options.layout_changed();
+        }
+        if outcome.reload_packs {
+            self.menu.reload_packs = true;
+        }
+        if outcome.reload_shaders {
+            self.settings.shader_packs =
+                horizon_client::shader_pack_list::scan(&Game::shader_packs_dir());
         }
     }
     pub(super) fn apply_menu_settings(&mut self) {
@@ -781,6 +805,53 @@ impl Loading {
                     self.menu.mod_jobs.install(ui, Game::game_dir(), id);
                 }
                 Event::OpenModPage(url) => packs::open_uri(&url),
+                Event::NclrAccountLoad => {
+                    let menu = &mut self.menu;
+                    menu.nclr_jobs
+                        .ensure_account_loaded(&mut menu.options.nclr_account);
+                }
+                Event::NclrClientIdSaved => {
+                    let menu = &mut self.menu;
+                    let id = menu.options.nclr_account.client_id.clone();
+                    menu.nclr_jobs
+                        .save_client_id(&mut menu.options.nclr_account, &id);
+                    menu.options.layout_changed();
+                }
+                Event::NclrAccountLogin => {
+                    let menu = &mut self.menu;
+                    menu.nclr_jobs.login(&mut menu.options.nclr_account);
+                    menu.options.layout_changed();
+                }
+                Event::NclrAccountCancel => {
+                    let menu = &mut self.menu;
+                    menu.nclr_jobs.cancel_login(&mut menu.options.nclr_account);
+                    menu.options.layout_changed();
+                }
+                Event::NclrAccountLogout => {
+                    let menu = &mut self.menu;
+                    menu.nclr_jobs.logout(&mut menu.options.nclr_account);
+                    menu.options.layout_changed();
+                }
+                Event::NclrAccountOffline => {
+                    let menu = &mut self.menu;
+                    menu.nclr_jobs.offline(&mut menu.options.nclr_account);
+                    menu.options.layout_changed();
+                }
+                Event::NclrResourcesLoad => {
+                    let menu = &mut self.menu;
+                    menu.nclr_jobs.load_resources(&mut menu.options.nclr_resources);
+                    menu.options.layout_changed();
+                }
+                Event::NclrResourceDetails => {
+                    let menu = &mut self.menu;
+                    menu.nclr_jobs.load_details(&mut menu.options.nclr_resources);
+                    menu.options.layout_changed();
+                }
+                Event::NclrResourceInstall(i) => {
+                    let menu = &mut self.menu;
+                    menu.nclr_jobs.install(&mut menu.options.nclr_resources, i);
+                    menu.options.layout_changed();
+                }
                 // The startup menu has no screen stack for ConfirmLinkScreen; the link opens
                 // directly, as the menu's other links do.
                 Event::OpenLink(url) => packs::open_uri(&url),
@@ -986,6 +1057,20 @@ impl Loading {
             Action::Mods => {
                 list_menu_mods(&mut self.settings.mods);
                 self.open_menu_options(Page::Mods);
+            }
+            Action::Account => {
+                self.open_menu_options(Page::Account);
+                let menu = &mut self.menu;
+                menu.nclr_jobs
+                    .ensure_account_loaded(&mut menu.options.nclr_account);
+                menu.options.layout_changed();
+            }
+            Action::ResourceCenter => {
+                self.open_menu_options(Page::ResourceCenter);
+                let menu = &mut self.menu;
+                menu.nclr_jobs
+                    .load_resources(&mut menu.options.nclr_resources);
+                menu.options.layout_changed();
             }
             Action::OpenUri(uri) => super::packs::open_uri(&uri),
             Action::CopyText(text) => {

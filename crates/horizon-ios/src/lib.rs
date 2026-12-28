@@ -845,6 +845,15 @@ fn run_engine(resources: *const c_char, game_dir: *const c_char) -> i32 {
         eprintln!("Horizon: cannot enter game directory: {error}");
         return 4;
     }
+    // NCLR account: hand the saved Microsoft session (or offline name) to the engine.
+    let prepared = horizon_client::nclr_center::prepare_launch(&game_dir);
+    if let Some(path) = prepared.session_file {
+        // SAFETY: before the engine spawns any threads; one env write per process start.
+        unsafe { std::env::set_var("HORIZON_SESSION_FILE", path) };
+    } else if let Some(name) = prepared.offline_name {
+        // SAFETY: before the engine spawns any threads; one env write per process start.
+        unsafe { std::env::set_var("HORIZON_PLAYER_NAME", name) };
+    }
     let startup = match horizon_client::entry::prepare_ios(resources, game_dir) {
         Ok(startup) => startup,
         Err(error) => {

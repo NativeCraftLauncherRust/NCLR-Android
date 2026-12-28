@@ -1,105 +1,53 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/title-dark.png">
-    <img src="docs/media/readme/title-light.png" alt="Horizon" width="320">
+    <source media="(prefers-color-scheme: dark)" srcset="android/assets/ui/brand_icon_dark.png">
+    <img src="android/assets/ui/brand_icon_dark.png" alt="NCLR" width="160">
   </picture>
 </p>
 
 <p align="center">
-  <b>Minecraft 26.3, rewritten from scratch in Rust.</b><br>
-  Play on existing worlds and servers.
+  <b>NCLR (Native Craft Launcher) for Android — Horizon 引擎的安卓移植版。</b><br>
+  Minecraft 26.3, rewritten from scratch in Rust, now running on Android.
 </p>
 
 <p align="center">
-  <a href="https://playhorizon.dev/download"><img src="docs/media/readme/download-button.png" alt="Download the Horizon launcher for Windows, macOS and Linux" width="400"></a><br>
-  <sub>You need your own copy of Minecraft: Java Edition. Download Horizon only from playhorizon.dev or this repository's <a href="https://github.com/horizon-rust/horizon/releases">Releases</a>. Other sources are not Horizon. See <a href="docs/security.md#official-download-sources">official download sources</a>.</sub>
+  <b>Android 移植作者：</b><a href="https://github.com/wujiu666yufvggggh"><b>d1sm4l</b></a>（<code>@wujiu666yufvggggh</code>）
 </p>
 
-<p align="center">
-  <a href="https://playhorizon.dev/docs/install"><b>Install guide</b></a> ·
-  <a href="https://playhorizon.dev/docs/"><b>Docs</b></a> ·
-  <a href="https://playhorizon.dev/mods"><b>Mods</b></a> ·
-  <a href="#official-smp"><b>SMP</b></a> ·
-  <a href="https://discord.gg/playhorizon"><b>Discord</b></a>
-</p>
+<h2 align="center">NCLR Android</h2>
 
-<p align="center">
-  <b>Official SMP:</b> <code>play.playhorizon.dev</code><br>
-  <sub>Running on Horizon's Rust server. Join with Horizon or any Minecraft: Java Edition 26.3 client.</sub>
-</p>
+NCLR 是基于 [Horizon](https://github.com/horizon-rust/horizon) 的 Android 启动器移植项目，保留 Horizon 自有 Rust 引擎与模组系统（`.hmod`），并提供从传统 Java 启动器迁移的完整工具链。
 
-<p align="center">
-  <img src="docs/media/readme/hero-lookout.webp" alt="A player's view from a wooden lookout over a village: a friend in diamond armour sneaks at the edge while a creeper flashes white behind her, another friend rides a horse between the houses below, and forest, snowy peaks and the sea run to the horizon" width="100%">
-</p>
+- **原生启动器：** 独立 Android 界面（首页、实例、资源、模组、账号、设置），启动游戏后才进入引擎，冷启动更快。
+- **双图形后端：** 同时提供 **OpenGL** 与 **Vulkan** 两个 APK 版本，适配不同机型。
+- **模组系统：** 支持 Horizon 原生 `.hmod`，Android 端内置 wasm 运行时（Pulley 解释器，不申请可执行内存），可直接加载 wasm 行为模组。
+- **本地模组管理：** 启动器内列出 `horizon-mods/*.hmod`，可一键启用 / 停用。
+- **Java 模组一键迁移：** 在「资源 → 模组」导入 `.jar`，自动识别 **Fabric / Quilt / Forge / NeoForge** 模组，把方块、物品、配方、战利品表、标签、模型与材质转换为可加载的 `.hmod`。
+- **一键导出 Rust 工程：** 迁移时同步生成 `cargo-horizon-mod` 兼容的 Rust 工程模板（`Cargo.toml`、`src/lib.rs`、`PORT.md`、`conversion-report.json` 与已转换的 `assets/`、`data/`），方便把 Java 行为逻辑继续用 Rust 重写。
+- **账号皮肤：** 首页站立角色动态读取当前账号皮肤（Microsoft / 离线账号），并带草地接触阴影。
 
-<p align="center">
-  <img src="docs/media/readme/signs.webp" alt="Three wooden signs: 3.5x faster start than modded Java, 38 percent more FPS than Java with Sodium, and a mod API to port your mods to Rust" width="100%">
-</p>
+<h2 align="center">构建</h2>
 
-<p align="center">
-  <sub>*Against Java Edition with Sodium, Lithium, FerriteCore and ImmediatelyFast on a Ryzen 7 9800X3D with an RTX 5080. More computers on the <a href="https://playhorizon.dev/benchmarks">benchmarks page</a>.</sub>
-</p>
+推送到 `main` 后，GitHub Actions（`.github/workflows/android.yml`）会自动构建并上传两个 APK：
 
-<h2 align="center">Official SMP</h2>
+- `NCLR-android-mod2-opengl`
+- `NCLR-android-mod2-vulkan`
 
-<p align="center">
-  Our community survival server at <code>play.playhorizon.dev</code> runs on Horizon's own Rust server.<br>
-  Everyone is welcome with Horizon or any Minecraft: Java Edition 26.3 client, no mods required. Say hi on <a href="https://discord.gg/playhorizon">Discord</a>.
-</p>
+本地构建需要 Android SDK / NDK、JDK 以及 Rust Android 工具链，主要源码位于：
 
-<h2 align="center">What you get</h2>
+- `android/src/top/nclauncher/android/`：Android 启动器与迁移工具（`LauncherActivity.java`、`JavaModConverter.java`）
+- `crates/horizon-android/`：Horizon 的 Android 引擎接入
+- `crates/horizon-mod-wasm/`：Android wasm 模组运行时
+- `android/res/`、`android/assets/`：启动器资源与图标
 
-- **Vanilla Minecraft:** survival, creative and hardcore in every dimension, with the same terrain, mobs, villagers and redstone. Your saves open as they are.
-- **Multiplayer:** play on vanilla and Horizon servers or over LAN, or share your world with friends by invite code. You can [host a server](https://playhorizon.dev/docs/hosting) too.
-- **Mods:** Horizon's own mod system, with mods like zoom and a minimap, and shader packs. Browse the [catalogue](https://playhorizon.dev/mods) or [make a mod](https://playhorizon.dev/docs/make-a-mod).
-- **Beyond vanilla:** terrain up to 1,024 chunks away, HDR, controller support, graphics presets and dynamic lights.
-- **Dedicated server:** Server software for high performance, low memory usage, and near instant startup. See [the server benchmark](docs/performance/server-benchmarks.md).
+更多引擎文档见 [docs](docs/README.md)。
 
-<h2 align="center">What you need</h2>
+<h2 align="center">致谢</h2>
 
-- **Your own copy of Minecraft: Java Edition.** Horizon ships no Minecraft files. It builds them from the game you bought, so install version 26.3 and start it once.
-- **Windows, macOS or Linux:** Windows on x64 or ARM64, macOS 12 or later, Linux on x86-64.
+NCLR Android 由 **d1sm4l** 移植与维护。底层的 Horizon 引擎、模组 API 与桌面端生态由 **Horizon Team** 打造（创始人 [Ludovic Marie](https://lu4ovic.com)，以及 [所有贡献者](https://github.com/horizon-rust/horizon/graphs/contributors)）。感谢 Horizon 团队提供优秀的开源引擎与移植指引。
 
-<h2 align="center">Made by the Horizon Team</h2>
+<h2 align="center">开源协议</h2>
 
-<table align="center">
-  <tr>
-    <td align="center" width="140"><a href="https://github.com/kacpherek"><img src="https://github.com/kacpherek.png?size=160" width="80" alt="Kacper"><br><b>Kacper</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/Online5277"><img src="https://github.com/Online5277.png?size=160" width="80" alt="Cosmic"><br><b>Cosmic</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/levzzz5154"><img src="https://github.com/levzzz5154.png?size=160" width="80" alt="levzzz"><br><b>levzzz</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/rdbtCVS"><img src="https://github.com/rdbtCVS.png?size=160" width="80" alt="rdbt"><br><b>rdbt</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/dezer-x"><img src="https://github.com/dezer-x.png?size=160" width="80" alt="Anthony S"><br><b>Anthony S</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/NikitaMGrimm"><img src="https://github.com/NikitaMGrimm.png?size=160" width="80" alt="Nikita"><br><b>Nikita</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/ludovic111"><img src="https://github.com/ludovic111.png?size=160" width="80" alt="Ludovic Marie"><br><b>Ludovic Marie</b></a><br><sub>Founder</sub></td>
-  </tr>
-</table>
-
-<p align="center">
-  <sub>and everyone who has contributed</sub><br><br>
-  <a href="https://github.com/horizon-rust/horizon/graphs/contributors">Everyone who has contributed to Horizon</a>
-</p>
-
-<p align="center">
-  <sub>Sponsored by</sub><br><br>
-  <a href="https://blacksmith.sh"><img src="docs/media/readme/blacksmith.png" alt="CI powered by Blacksmith" width="280" align="middle"></a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://coderabbit.link/horizon">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/coderabbit-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="docs/media/readme/coderabbit-light.png">
-      <img src="docs/media/readme/coderabbit-light.png" alt="Code reviews by CodeRabbit" width="260" align="middle">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  <a href="docs/native-client.md#run-from-a-checkout"><b>Build guide</b></a> ·
-  <a href="docs/README.md"><b>Developer docs</b></a> ·
-  <a href="CONTRIBUTING.md"><b>Contributing</b></a> ·
-  <a href="GOVERNANCE.md"><b>Governance</b></a> ·
-  <a href="https://opencollective.com/horizonrust"><b>Sponsor</b></a>
-</p>
-
-<sub>Horizon is released under the [GNU LGPL, version 3 or later](LICENSE), for the project's original work. Code merged before the move from MIT stays available under the [MIT licence](LICENSES/MIT.txt). Dependencies keep their own licences, see the [notices](THIRD_PARTY_NOTICES.md). Founded by [Ludovic Marie](https://lu4ovic.com) and built by the Horizon Team and [its contributors](https://github.com/horizon-rust/horizon/graphs/contributors) (GitLab period: [credits](docs/gitlab-period-credits.md)). You can support it on [Open Collective](https://opencollective.com/horizonrust) (fiscally hosted by [Open Source Collective](https://opencollective.com/opensource)), where every income and expense is public.</sub>
+本项目沿用 Horizon 的协议，以 **[GNU LGPL, version 3 or later](LICENSE)** 开源；Horizon 迁移前合并的代码仍可按 [MIT licence](LICENSES/MIT.txt) 使用。第三方依赖保持各自的许可证，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 <sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang Synergies AB; its code and assets belong to Mojang and Microsoft under the [Minecraft EULA](https://www.minecraft.net/en-us/eula).</sub>
