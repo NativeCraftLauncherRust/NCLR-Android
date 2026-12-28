@@ -24,6 +24,8 @@ NCLR 是基于 [Horizon](https://github.com/horizon-rust/horizon) 的 Android �
 - **本地模组管理：** 启动器内列出 `horizon-mods/*.hmod`，可一键启用 / 停用。
 - **Java 模组一键迁移：** 在「资源 → 模组」导入 `.jar`，或把 `.jar` 丢进 `Android/data/top.nclauncher.android/files/horizon-mods-inbox/`，启动器后台自动识别 **Fabric / Quilt / Forge / NeoForge** 模组，把方块、物品、配方、战利品表、标签、模型与材质转换为符合 NCLR 规格、可加载的 `.hmod`。
 - **一键导出 Rust 工程：** 迁移时同步生成 `cargo-horizon-mod` 兼容的 Rust 工程模板（`Cargo.toml`、`src/lib.rs`、`PORT.md`、`conversion-report.json` 与已转换的 `assets/`、`data/`），方便把 Java 行为逻辑继续用 Rust 重写。
+- **设置页与 iOS 对齐：** 资源下载并发、共享游戏设置、更多版本联机、WASM 模组内存 / 执行栈 / 单次调用时限、界面动效、启动器开场动画、外接鼠标与陀螺仪偏好、清除本地启动器数据。WASM 相关参数写入引擎已有的 `horizon-mods.txt` / `horizon-android.env`，不修改引擎源码。
+- **模组分组：** 模组页本地列表按「原生 HMOD」与「Java 迁移」分组，并保留每个模组的启用 / 停用开关与转换报告。
 - **账号皮肤：** 首页站立角色动态读取当前账号皮肤（Microsoft / 离线账号），并带草地接触阴影。
 
 <h2 align="center">构建</h2>
