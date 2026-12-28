@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -30,12 +31,15 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.CompoundButton;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -107,6 +111,7 @@ public class LauncherActivity extends Activity {
     private SharedPreferences prefs;
     private int currentPage = PAGE_MAIN;
     private int currentNav = 0;
+    private boolean introShowing = false;
 
     // account page state
     private volatile boolean loginCancelled = false;
@@ -140,7 +145,20 @@ public class LauncherActivity extends Activity {
         prefs = getSharedPreferences("nclr_launcher", MODE_PRIVATE);
         applyGraphicsApi(prefs.getString("graphics_api", "opengl"), false);
         String autoConvert = getIntent() == null ? null : getIntent().getStringExtra("convert_jar");
-        if (autoConvert != null && !autoConvert.isEmpty()) {
+        boolean showIntro = savedInstanceState == null
+                && (autoConvert == null || autoConvert.isEmpty())
+                && prefs.getBoolean("launch_intro", false);
+        if (showIntro) {
+            introShowing = true;
+            setContentView(buildIntroView());
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    introShowing = false;
+                    showMain();
+                }
+            }, 950);
+        } else if (autoConvert != null && !autoConvert.isEmpty()) {
             importJavaJar(new File(autoConvert), true);
         } else {
             showMain();
@@ -149,9 +167,36 @@ public class LauncherActivity extends Activity {
     }
 
     @Override
+    public void setContentView(View view) {
+        super.setContentView(view);
+        if (prefs != null && view != null && prefs.getBoolean("page_motion", false)) {
+            view.setAlpha(0f);
+            view.animate().alpha(1f).setDuration(180).start();
+        }
+    }
+
+    private View buildIntroView() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackground(bgGradient(COL_BG_TOP, COL_BG_BOTTOM, 0f));
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER);
+        TextView title = textView("NCLR", 46f, 0xFFFFFFFF, true);
+        title.setGravity(Gravity.CENTER);
+        TextView sub = textView("Native Craft Launcher Rust", 14f, COL_ACCENT, false);
+        sub.setGravity(Gravity.CENTER);
+        center.addView(title);
+        center.addView(sub);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        root.addView(center, lp);
+        return root;
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
-        if (currentPage == PAGE_MAIN) {
+        if (!introShowing && currentPage == PAGE_MAIN) {
             showMain();
         }
         scanModInbox();
@@ -899,6 +944,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void launchGame() {
+        applyLaunchSettings();
         ensureWasmStdAssets();
         try {
             Intent intent = new Intent();
@@ -1667,6 +1713,141 @@ public class LauncherActivity extends Activity {
         return seg;
     }
 
+private interface IntSelect { void onSelect(int index); }
+    private interface BoolSelect { void onBool(boolean value); }
+    private interface SliderFormat { String format(int progress); }
+    private interface SliderCommit { void commit(int progress); }
+
+    private LinearLayout.LayoutParams topLp(int topDp) {
+        LinearLayout.LayoutParams lp = lpMatch(-1);
+        lp.topMargin = dp(topDp);
+        return lp;
+    }
+
+    private LinearLayout settingsSeg(String[] labels, int selected, final IntSelect cb) {
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setPadding(dp(4), dp(4), dp(4), dp(4));
+        seg.setBackground(bgStroke(0xFF202833, 22f, 0x16FFFFFF, 1f));
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            final TextView item = textView(labels[i], 13f, idx == selected ? 0xFFFFFFFF : 0xCCFFFFFF, idx == selected);
+            item.setGravity(Gravity.CENTER);
+            item.setBackground(idx == selected ? bg(0xFF59616D, 18f) : bg(0x00000000, 18f));
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    for (int j = 0; j < seg.getChildCount(); j++) {
+                        View child = seg.getChildAt(j);
+                        if (!(child instanceof TextView)) continue;
+                        TextView tv = (TextView) child;
+                        boolean on = j == idx;
+                        tv.setTextColor(on ? 0xFFFFFFFF : 0xCCFFFFFF);
+                        tv.setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
+                        tv.setBackground(on ? bg(0xFF59616D, 18f) : bg(0x00000000, 18f));
+                    }
+                    cb.onSelect(idx);
+                }
+            });
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+            if (i > 0) ilp.leftMargin = dp(3);
+            seg.addView(item, ilp);
+        }
+        return seg;
+    }
+
+    private LinearLayout settingsToggleRow(String title, String sub, boolean checked, boolean enabled,
+                                           final BoolSelect cb) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(textView(title, 14.5f, enabled ? COL_TEXT : COL_DIM, true));
+        if (sub != null && !sub.isEmpty()) {
+            texts.addView(textView(sub, 11.5f, COL_DIM, false));
+        }
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(texts, tlp);
+        final boolean[] state = new boolean[]{checked};
+        final Button sw = smallButton(checked ? "开启" : "关闭", 34, null);
+        sw.setLayoutParams(new LinearLayout.LayoutParams(dp(70), dp(34)));
+        sw.setBackground(bgStroke(checked ? 0xFF223B2E : COL_BTN, 17f,
+                checked ? COL_ACCENT : COL_BTN_STROKE, 1f));
+        sw.setTextColor(checked ? COL_ACCENT : COL_DIM);
+        sw.setEnabled(enabled);
+        if (!enabled) sw.setAlpha(0.5f);
+        if (enabled) {
+            sw.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    state[0] = !state[0];
+                    boolean on = state[0];
+                    sw.setText(on ? "开启" : "关闭");
+                    sw.setBackground(bgStroke(on ? 0xFF223B2E : COL_BTN, 17f,
+                            on ? COL_ACCENT : COL_BTN_STROKE, 1f));
+                    sw.setTextColor(on ? COL_ACCENT : COL_DIM);
+                    cb.onBool(on);
+                }
+            });
+        }
+        row.addView(sw);
+        if (!enabled) row.setAlpha(0.65f);
+        return row;
+    }
+
+    private LinearLayout settingsSlider(String label, int max, int progress,
+                                        final SliderFormat fmt, final SliderCommit commit, boolean enabled) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(6), 0, dp(4));
+        TextView lab = textView(label, 13f, COL_DIM, false);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        row.addView(lab, llp);
+        final TextView value = textView(fmt.format(progress), 12.5f, COL_ACCENT, true);
+        value.setGravity(Gravity.RIGHT);
+        value.setMinWidth(dp(64));
+        final SeekBar bar = new SeekBar(this);
+        bar.setMax(Math.max(1, max));
+        bar.setProgress(progress);
+        bar.setEnabled(enabled);
+        bar.setProgressTintList(ColorStateList.valueOf(COL_ACCENT));
+        bar.setThumbTintList(ColorStateList.valueOf(COL_ACCENT));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(0x33FFFFFF));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                value.setText(fmt.format(p));
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                commit.commit(seekBar.getProgress());
+            }
+        });
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        blp.leftMargin = dp(8);
+        blp.rightMargin = dp(4);
+        row.addView(bar, blp);
+        row.addView(value, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (!enabled) row.setAlpha(0.55f);
+        return row;
+    }
+
+    private View hDivider() {
+        View v = new View(this);
+        LinearLayout.LayoutParams lp = lpMatch(1);
+        lp.topMargin = dp(4);
+        lp.bottomMargin = dp(4);
+        v.setLayoutParams(lp);
+        v.setBackgroundColor(0x22FFFFFF);
+        return v;
+    }
+
+    private int clampInt(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
     private void showSettingsPage() {
         currentPage = PAGE_SETTINGS;
         currentNav = 7;
@@ -1705,34 +1886,17 @@ public class LauncherActivity extends Activity {
         look.addView(bgRow);
 
         LinearLayout renderer = card();
-        LinearLayout.LayoutParams rnlp = lpMatch(-1);
-        rnlp.topMargin = dp(10);
-        col.addView(renderer, rnlp);
+        col.addView(renderer, topLp(10));
         renderer.addView(textView("渲染接口", 12f, COL_DIM, true));
         final String[] renderKeys = new String[]{"opengl", "vulkan", "auto"};
         final String[] renderLabels = new String[]{"OpenGL", "Vulkan", "自动"};
         String curApi = prefs.getString("graphics_api", "opengl");
         int renderSel = "vulkan".equals(curApi) ? 1 : ("auto".equals(curApi) ? 2 : 0);
-        LinearLayout segRender = new LinearLayout(this);
-        segRender.setOrientation(LinearLayout.HORIZONTAL);
-        segRender.setPadding(dp(4), dp(4), dp(4), dp(4));
-        segRender.setBackground(bgStroke(0xFF202833, 22f, 0x16FFFFFF, 1f));
-        for (int ri = 0; ri < renderLabels.length; ri++) {
-            final int ridx = ri;
-            boolean active = ri == renderSel;
-            TextView ritem = textView(renderLabels[ri], 13.5f, active ? 0xFFFFFFFF : 0xCCFFFFFF, active);
-            ritem.setGravity(Gravity.CENTER);
-            ritem.setBackground(active ? bg(0xFF59616D, 18f) : bg(0x00000000, 18f));
-            ritem.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    applyGraphicsApi(renderKeys[ridx], true);
-                    showSettingsPage();
-                }
-            });
-            LinearLayout.LayoutParams rilp = new LinearLayout.LayoutParams(0, dp(38), 1f);
-            if (ri > 0) rilp.leftMargin = dp(3);
-            segRender.addView(ritem, rilp);
-        }
+        LinearLayout segRender = settingsSeg(renderLabels, renderSel, new IntSelect() {
+            @Override public void onSelect(int index) {
+                applyGraphicsApi(renderKeys[index], true);
+            }
+        });
         LinearLayout.LayoutParams rslp = lpMatch(46);
         rslp.topMargin = dp(8);
         renderer.addView(segRender, rslp);
@@ -1740,9 +1904,7 @@ public class LauncherActivity extends Activity {
                 12f, COL_DIM, false));
 
         LinearLayout ai = card();
-        LinearLayout.LayoutParams ailp = lpMatch(-1);
-        ailp.topMargin = dp(10);
-        col.addView(ai, ailp);
+        col.addView(ai, topLp(10));
         LinearLayout aiRow = new LinearLayout(this);
         aiRow.setOrientation(LinearLayout.HORIZONTAL);
         aiRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1752,18 +1914,16 @@ public class LauncherActivity extends Activity {
         LinearLayout.LayoutParams ail = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         ail.leftMargin = dp(10);
         aiRow.addView(aiLabel, ail);
-        TextView aiVal = textView("deepseek-v4-pro ›", 13.5f, COL_ACCENT, false);
+        TextView aiVal = textView(prefs.getString("ai_model", "deepseek-v4-pro") + " ›", 13.5f, COL_ACCENT, false);
         aiVal.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toast("AI 模型设置：deepseek-v4-pro"); }
+            @Override public void onClick(View v) { toast("AI 模型设置：当前为占位，后续接入本地/在线模型"); }
         });
         aiRow.addView(aiVal);
         ai.addView(aiRow);
         ai.addView(textView("为模组辅助转换选择本机模型，或连接在线服务。", 12f, COL_DIM, false));
 
         LinearLayout res = card();
-        LinearLayout.LayoutParams rlp = lpMatch(-1);
-        rlp.topMargin = dp(10);
-        col.addView(res, rlp);
+        col.addView(res, topLp(10));
         res.addView(textView("资源下载", 12f, COL_DIM, true));
         LinearLayout seg2 = segmentControl(new String[]{"官方源", "国内源"}, 1, "资源源");
         LinearLayout.LayoutParams s2lp = lpMatch(46);
@@ -1771,11 +1931,165 @@ public class LauncherActivity extends Activity {
         res.addView(seg2, s2lp);
         res.addView(textView("国内源由 BMCLAPI 提供，失败时自动使用 Mojang 官方源，下次下载生效。",
                 12f, COL_DIM, false));
+        int conc = clampInt(prefs.getInt("download_concurrency", 64), 1, 64);
+        res.addView(settingsSlider("下载并发", 63, conc - 1, new SliderFormat() {
+            @Override public String format(int p) { return (p + 1) + " 路"; }
+        }, new SliderCommit() {
+            @Override public void commit(int p) {
+                prefs.edit().putInt("download_concurrency", p + 1).apply();
+            }
+        }, true));
+        res.addView(textView("同时下载 1–64 个资源文件，默认 64 路。修改后于下一次资源下载生效。",
+                11f, COL_DIM, false));
+
+        LinearLayout share = card();
+        col.addView(share, topLp(10));
+        share.addView(textView("当前实例 · Native26.3", 12f, COL_DIM, true));
+        share.addView(settingsToggleRow("使用共享游戏设置",
+                "启用后实例共用游戏内选项；Android 当前为单实例，偏好已保存，供后续多实例版本生效。",
+                prefs.getBoolean("shared_game_settings", false), true, new BoolSelect() {
+            @Override public void onBool(boolean value) {
+                prefs.edit().putBoolean("shared_game_settings", value).apply();
+            }
+        }));
+
+        LinearLayout servers = card();
+        col.addView(servers, topLp(10));
+        servers.addView(settingsToggleRow("更多版本联机",
+                "Native26.3 可自动识别或手动指定服务器协议。关闭后使用 26.3 并保留每个服务器的设置。",
+                prefs.getBoolean("older_servers", true), true, new BoolSelect() {
+            @Override public void onBool(boolean value) {
+                prefs.edit().putBoolean("older_servers", value).apply();
+                writeEnvValue("HORIZON_OLDER_SERVERS", value ? "1" : "0");
+                toast("更多版本联机已" + (value ? "开启" : "关闭") + "，下次启动游戏生效");
+            }
+        }));
+
+        int mem = 1024;
+        String memRaw = readModListValue("wasm.memory_cap_mib");
+        if (memRaw != null) {
+            try { mem = Integer.parseInt(memRaw.trim()); } catch (Exception ignored) {}
+        } else {
+            mem = prefs.getInt("wasm_memory_mib", 1024);
+        }
+        if (mem < 256 || mem > 4096 || mem % 256 != 0) mem = 1024;
+        LinearLayout wasmMem = card();
+        col.addView(wasmMem, topLp(10));
+        wasmMem.addView(textView("WASM 模组内存", 12f, COL_DIM, true));
+        wasmMem.addView(settingsSlider("内存上限", 15, (mem - 256) / 256, new SliderFormat() {
+            @Override public String format(int p) { return (256 + p * 256) + " MB"; }
+        }, new SliderCommit() {
+            @Override public void commit(int p) {
+                int value = 256 + p * 256;
+                prefs.edit().putInt("wasm_memory_mib", value).apply();
+                try { writeModListValue("wasm.memory_cap_mib", String.valueOf(value)); } catch (Exception ignored) {}
+                toast("WASM 模组内存已设为 " + value + " MB，下次启动游戏生效");
+            }
+        }, true));
+        wasmMem.addView(textView("wasm 模组共享的线性内存上限，默认 1024 MB，按 256 MB 调节。"
+                + "设备内存紧张或加载 wasm 模组闪退时调低；调高只放宽上限，不会预占内存。下次启动游戏生效。",
+                11f, COL_DIM, false));
+
+        int stack = prefs.getInt("guest_stack_mib", 64);
+        final int[] stacks = new int[]{32, 64, 128};
+        int stackIdx = stack == 32 ? 0 : (stack == 128 ? 2 : 1);
+        LinearLayout wasmStack = card();
+        col.addView(wasmStack, topLp(10));
+        final TextView stackTitle = textView("WASM 模组执行栈 · 当前 " + stacks[stackIdx] + " MiB", 12f, COL_DIM, true);
+        wasmStack.addView(stackTitle);
+        LinearLayout segStack = settingsSeg(new String[]{"低内存", "均衡", "高兼容"}, stackIdx, new IntSelect() {
+            @Override public void onSelect(int idx) {
+                int v = stacks[idx];
+                prefs.edit().putInt("guest_stack_mib", v).apply();
+                writeEnvValue("NCLR_GUEST_STACK_MIB", String.valueOf(v));
+                stackTitle.setText("WASM 模组执行栈 · 当前 " + v + " MiB");
+                toast("WASM 模组执行栈已设为 " + v + " MiB，下次启动游戏生效");
+            }
+        });
+        LinearLayout.LayoutParams stlp = lpMatch(46);
+        stlp.topMargin = dp(8);
+        wasmStack.addView(segStack, stlp);
+        wasmStack.addView(textView("默认使用均衡模式。内存紧张时可试用低内存模式；若模组提示栈溢出，请改用高兼容模式。",
+                11f, COL_DIM, false));
+
+        int budget = 0;
+        String budgetRaw = readModListValue("wasm.call_budget_ms");
+        if (budgetRaw != null) {
+            try { budget = Integer.parseInt(budgetRaw.trim()); } catch (Exception ignored) {}
+        }
+        final int[] budgets = new int[]{0, 500, 2000, 8000, 15000};
+        final String[] budgetLabels = new String[]{"自动", "0.5 秒", "2 秒", "8 秒", "15 秒"};
+        int budgetIdx = -1;
+        for (int bi = 0; bi < budgets.length; bi++) if (budgets[bi] == budget) budgetIdx = bi;
+        LinearLayout wasmCall = card();
+        col.addView(wasmCall, topLp(10));
+        final TextView callTitle = textView("WASM 模组单次调用时限 · 当前 "
+                + (budget > 0 ? budget + " ms" : "自动"), 12f, COL_DIM, true);
+        wasmCall.addView(callTitle);
+        LinearLayout segCall = settingsSeg(budgetLabels, budgetIdx, new IntSelect() {
+            @Override public void onSelect(int idx) {
+                int ms = budgets[idx];
+                try {
+                    writeModListValue("wasm.call_budget_ms", ms > 0 ? String.valueOf(ms) : null);
+                } catch (Exception ignored) {}
+                callTitle.setText("WASM 模组单次调用时限 · 当前 "
+                        + (ms > 0 ? ms + " ms" : "自动"));
+                toast("WASM 模组单次调用时限已设为 " + (ms > 0 ? ms + " ms" : "自动")
+                        + "，下次启动游戏生效");
+            }
+        });
+        LinearLayout.LayoutParams cblp = lpMatch(46);
+        cblp.topMargin = dp(8);
+        wasmCall.addView(segCall, cblp);
+        wasmCall.addView(textView("自动采用同组模组声明的最长时限，未声明时为 0.5 秒。手动设置会覆盖所有模组组的普通调用时限。"
+                + "导入大型模型超时可试用 8 秒，时限过长可能延长卡顿。下次启动游戏生效。",
+                11f, COL_DIM, false));
+
+        LinearLayout fx = card();
+        col.addView(fx, topLp(10));
+        fx.addView(textView("界面与启动", 12f, COL_DIM, true));
+        fx.addView(settingsToggleRow("界面动效",
+                "开启后切换页面使用淡入过渡；关闭后立即切换，以降低图形渲染开销。",
+                prefs.getBoolean("page_motion", false), true, new BoolSelect() {
+            @Override public void onBool(boolean value) {
+                prefs.edit().putBoolean("page_motion", value).apply();
+            }
+        }));
+        fx.addView(hDivider());
+        fx.addView(settingsToggleRow("启动器开场动画",
+                "开启后从桌面冷启动时显示 NCLR 开场标题约 1 秒；关闭后直接进入主页。",
+                prefs.getBoolean("launch_intro", false), true, new BoolSelect() {
+            @Override public void onBool(boolean value) {
+                prefs.edit().putBoolean("launch_intro", value).apply();
+            }
+        }));
+
+        LinearLayout gyro = card();
+        col.addView(gyro, topLp(10));
+        gyro.addView(textView("陀螺仪视角", 12f, COL_DIM, true));
+        gyro.addView(settingsToggleRow("启用陀螺仪视角",
+                "Android 原生端当前未接入陀螺仪传感器，开关仅保存偏好。",
+                prefs.getBoolean("gyro_enabled", false), false, null));
+        gyro.addView(settingsSlider("灵敏度", 45, 15, new SliderFormat() {
+            @Override public String format(int p) { return String.format(Locale.US, "%.2f×", 0.25f + p * 0.05f); }
+        }, new SliderCommit() { @Override public void commit(int p) { } }, false));
+
+        LinearLayout mouse = card();
+        col.addView(mouse, topLp(10));
+        mouse.addView(textView("外接鼠标", 12f, COL_DIM, true));
+        mouse.addView(textView("Android 端外接鼠标/触控板由引擎指针事件处理，灵敏度倍率暂未接入。",
+                11f, COL_DIM, false));
+        mouse.addView(settingsSlider("灵敏度倍率", 19, 1, new SliderFormat() {
+            @Override public String format(int p) { return String.format(Locale.US, "%.2f×", 0.5f + p * 0.5f); }
+        }, new SliderCommit() { @Override public void commit(int p) { } }, false));
 
         LinearLayout other = card();
-        LinearLayout.LayoutParams olp = lpMatch(-1);
-        olp.topMargin = dp(10);
-        col.addView(other, olp);
+        col.addView(other, topLp(10));
+        other.addView(textView("关于", 12f, COL_DIM, true));
+        other.addView(textView("NCLR Launcher · 0.5.0-android\n作者 ZRXMAXLNX、可心\n"
+                + "Minecraft 是 Mojang / Microsoft 的产品；本项目不是官方产品。",
+                12f, COL_DIM, false));
+        other.addView(hDivider());
         other.addView(textView("账号与关于", 15.5f, COL_TEXT, true));
         JSONObject store = loadStore();
         String name = activeName(store);
@@ -1797,8 +2111,136 @@ public class LauncherActivity extends Activity {
         LinearLayout.LayoutParams slp = lpMatch(40);
         slp.topMargin = dp(6);
         other.addView(site, slp);
+
+        Button clear = smallButton("清除本地启动器数据", 42, new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmClearLocalData(); }
+        });
+        clear.setBackground(bgStroke(0x33FF5A5A, 10f, 0x66FF7B7B, 1f));
+        clear.setTextColor(COL_ERR);
+        LinearLayout.LayoutParams clrp = lpMatch(42);
+        clrp.topMargin = dp(10);
+        col.addView(clear, clrp);
+
         setContentView(root);
-    }    // ------------------------------------------------------------------
+    }
+
+    private void confirmClearLocalData() {
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("清除本地数据")
+                    .setMessage("会删除启动器配置和游戏目录，包括存档、模组、原始 JAR、独立资源与按键配置。此操作不可恢复。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("清除", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                            clearLocalData();
+                        }
+                    })
+                    .show();
+        } catch (Exception ignored) {}
+    }
+
+    private void clearLocalData() {
+        try { prefs.edit().clear().commit(); } catch (Exception ignored) {}
+        deleteRecursive(gameDir);
+        deleteRecursive(new File(getFilesDir(), "horizon/.horizon-cache"));
+        applyGraphicsApi("opengl", false);
+        if (!gameDir.exists()) gameDir.mkdirs();
+        toast("已清除本地启动器数据");
+        showMain();
+    }
+
+    private void deleteRecursive(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] kids = file.listFiles();
+            if (kids != null) for (File kid : kids) deleteRecursive(kid);
+        }
+        try { file.delete(); } catch (Exception ignored) {}
+    }
+
+    /**
+     * Writes `key:value` into the engine's own horizon-mods.txt. A null/empty
+     * value removes the key while preserving every other line.
+     */
+    private void writeModListValue(String key, String value) throws Exception {
+        File list = new File(gameDir, "horizon-mods.txt");
+        String text = "";
+        if (list.isFile()) {
+            text = new String(readAll(new java.io.FileInputStream(list)), Charset.forName("UTF-8"));
+        }
+        StringBuilder out = new StringBuilder();
+        for (String line : text.split("\r?\n", -1)) {
+            if (line.isEmpty()) continue;
+            int colon = line.indexOf(':');
+            String k = (colon >= 0 ? line.substring(0, colon) : line).trim();
+            if (k.equals(key)) continue;
+            out.append(line).append('\n');
+        }
+        if (value != null && !value.isEmpty()) out.append(key).append(':').append(value).append('\n');
+        writeFile(list, out.toString().getBytes(Charset.forName("UTF-8")));
+    }
+
+    private String readModListValue(String key) {
+        try {
+            File list = new File(gameDir, "horizon-mods.txt");
+            if (!list.isFile()) return null;
+            String text = new String(readAll(new java.io.FileInputStream(list)), Charset.forName("UTF-8"));
+            String value = null;
+            for (String line : text.split("\r?\n")) {
+                int colon = line.indexOf(':');
+                if (colon < 0) continue;
+                if (line.substring(0, colon).trim().equals(key)) {
+                    value = line.substring(colon + 1).trim();
+                }
+            }
+            return value;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void writeEnvValue(String key, String value) {
+        try {
+            File f = new File(getFilesDir(), "horizon-android.env");
+            StringBuilder sb = new StringBuilder();
+            if (f.isFile()) {
+                BufferedReader br = new BufferedReader(new FileReader(f));
+                try {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (line.trim().startsWith(key + "=")) continue;
+                        sb.append(line).append('\n');
+                    }
+                } finally { br.close(); }
+            }
+            sb.append(key).append('=').append(value).append('\n');
+            FileOutputStream out = new FileOutputStream(f);
+            try { out.write(sb.toString().getBytes("UTF-8")); out.flush(); }
+            finally { out.close(); }
+        } catch (Exception e) {
+            android.util.Log.w("NCLR-Launcher", "write horizon-android.env failed", e);
+        }
+    }
+
+    private void applyLaunchSettings() {
+        try {
+            String api = prefs.getString("graphics_api", "opengl");
+            if (!"vulkan".equals(api) && !"auto".equals(api)) api = "opengl";
+            writeEnvValue("HORIZON_GRAPHICS_API", api);
+            writeEnvValue("HORIZON_OLDER_SERVERS", prefs.getBoolean("older_servers", true) ? "1" : "0");
+            int stack = prefs.getInt("guest_stack_mib", 64);
+            if (stack != 32 && stack != 128) stack = 64;
+            writeEnvValue("NCLR_GUEST_STACK_MIB", String.valueOf(stack));
+            if (readModListValue("wasm.memory_cap_mib") == null) {
+                int mem = prefs.getInt("wasm_memory_mib", 1024);
+                if (mem < 256 || mem > 4096 || mem % 256 != 0) mem = 1024;
+                writeModListValue("wasm.memory_cap_mib", String.valueOf(mem));
+            }
+        } catch (Exception e) {
+            android.util.Log.w("NCLR-Launcher", "applyLaunchSettings failed", e);
+        }
+    }
+    // ------------------------------------------------------------------
     // Resource center page
     // ------------------------------------------------------------------
 
@@ -2529,12 +2971,22 @@ public class LauncherActivity extends Activity {
                 return a.getName().compareToIgnoreCase(b.getName());
             }
         });
+        List<File> nativeHmods = new ArrayList<File>();
+        List<File> javaHmods = new ArrayList<File>();
+        for (File f : hmods) {
+            if (isConvertedHmod(f)) javaHmods.add(f); else nativeHmods.add(f);
+        }
+        hmods = new ArrayList<File>();
+        hmods.addAll(nativeHmods);
+        hmods.addAll(javaHmods);
+        final int javaStart = nativeHmods.size();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams blp = lpMatch(-1);
         blp.bottomMargin = dp(10);
         box.setLayoutParams(blp);
-        TextView h = textView("本地模组 · " + hmods.size() + " 个（含一键迁移的 Java 模组）", 13f, COL_ACCENT, true);
+        TextView h = textView("本地模组 · " + hmods.size() + " 个（原生 HMOD " + nativeHmods.size()
+                + " · Java 迁移 " + javaHmods.size() + "）", 13f, COL_ACCENT, true);
         LinearLayout.LayoutParams hlp = lpMatch(-1);
         hlp.topMargin = dp(2);
         hlp.bottomMargin = dp(6);
@@ -2544,7 +2996,15 @@ public class LauncherActivity extends Activity {
                     12f, COL_DIM, false), lpMatch(-1));
             return box;
         }
-        for (final File f : hmods) {
+        for (int fi = 0; fi < hmods.size(); fi++) {
+            if (fi == javaStart && !javaHmods.isEmpty()) {
+                TextView subHead = textView("Java 迁移的模组（JavaModConverter 转换）", 12f, COL_DIM, true);
+                LinearLayout.LayoutParams shlp = lpMatch(-1);
+                shlp.topMargin = dp(6);
+                shlp.bottomMargin = dp(4);
+                box.addView(subHead, shlp);
+            }
+            final File f = hmods.get(fi);
             final String[] info = readHmodInfo(f);
             final String id = info[0];
             final boolean enabled = !id.isEmpty() && isModEnabled(id);
@@ -2588,6 +3048,32 @@ public class LauncherActivity extends Activity {
             box.addView(row);
         }
         return box;
+    }
+
+    private boolean isConvertedHmod(File file) {
+        ZipFile zip = null;
+        try {
+            zip = new ZipFile(file);
+            ZipEntry entry = zip.getEntry("horizon-mod.toml");
+            if (entry == null) return false;
+            InputStream in = zip.getInputStream(entry);
+            try {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n, total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > 262144) break;
+                    bo.write(buf, 0, n);
+                }
+                String toml = new String(bo.toByteArray(), Charset.forName("UTF-8"));
+                return toml.contains("Converted from Java mod");
+            } finally { in.close(); }
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (zip != null) try { zip.close(); } catch (Exception ignored) {}
+        }
     }
 
     /** Returns {id, name, version, fileName}; missing parts are "". */
