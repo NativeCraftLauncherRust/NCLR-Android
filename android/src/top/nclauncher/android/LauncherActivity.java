@@ -43,9 +43,11 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -99,6 +101,7 @@ public class LauncherActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newCachedThreadPool();
+    private final java.util.Set<String> autoConverting = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
     
     private File gameDir;
     private SharedPreferences prefs;
@@ -135,12 +138,14 @@ public class LauncherActivity extends Activity {
         gameDir = new File(getFilesDir(), "horizon/game");
         if (!gameDir.exists()) gameDir.mkdirs();
         prefs = getSharedPreferences("nclr_launcher", MODE_PRIVATE);
+        applyGraphicsApi(prefs.getString("graphics_api", "opengl"), false);
         String autoConvert = getIntent() == null ? null : getIntent().getStringExtra("convert_jar");
         if (autoConvert != null && !autoConvert.isEmpty()) {
             importJavaJar(new File(autoConvert), true);
         } else {
             showMain();
         }
+        scanModInbox();
     }
 
     @Override
@@ -149,6 +154,7 @@ public class LauncherActivity extends Activity {
         if (currentPage == PAGE_MAIN) {
             showMain();
         }
+        scanModInbox();
     }
 
     @Override
@@ -867,6 +873,91 @@ public class LauncherActivity extends Activity {
     // Java mod migration (Fabric/Forge jar -> Horizon content .hmod)
     // ------------------------------------------------------------------
 
+    private void applyGraphicsApi(String api, boolean notify) {
+        if (!"vulkan".equals(api) && !"auto".equals(api)) api = "opengl";
+        if (prefs != null) prefs.edit().putString("graphics_api", api).apply();
+        try {
+            File f = new File(getFilesDir(), "horizon-android.env");
+            StringBuilder sb = new StringBuilder();
+            if (f.isFile()) {
+                BufferedReader br = new BufferedReader(new FileReader(f));
+                try {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (line.trim().startsWith("HORIZON_GRAPHICS_API=")) continue;
+                        sb.append(line).append('\n');
+                    }
+                } finally { br.close(); }
+            }
+            sb.append("HORIZON_GRAPHICS_API=").append(api).append('\n');
+            FileOutputStream out = new FileOutputStream(f);
+            try { out.write(sb.toString().getBytes("UTF-8")); out.flush(); }
+            finally { out.close(); }
+        } catch (Exception e) {
+            android.util.Log.w("NCLR-Launcher", "write horizon-android.env failed", e);
+        }
+        if (notify) {
+            String label = "vulkan".equals(api) ? "Vulkan" : ("auto".equals(api) ? "自动" : "OpenGL");
+            toast("渲染接口已设为 " + label + "，下次启动游戏生效");
+        }
+    }
+
+    private void scanModInbox() {
+        if (gameDir == null || prefs == null) return;
+        List<File> dirs = new ArrayList<File>();
+        File ext = getExternalFilesDir(null);
+        if (ext != null) dirs.add(new File(ext, "horizon-mods-inbox"));
+        dirs.add(new File("/sdcard/Download/horizon-mods"));
+        for (File dir : dirs) {
+            File[] files;
+            try { files = dir.listFiles(); } catch (Exception e) { continue; }
+            if (files == null) continue;
+            for (final File jar : files) {
+                if (!jar.isFile()) continue;
+                String ln = jar.getName().toLowerCase(Locale.ROOT);
+                if (!ln.endsWith(".jar")) continue;
+                final String pathKey = jar.getAbsolutePath();
+                final String marker = "jar_done_" + sha1Hex(pathKey + "|" + jar.length() + "|" + jar.lastModified());
+                if (prefs.getBoolean(marker, false)) continue;
+                if (!autoConverting.add(pathKey)) continue;
+                final String display = jar.getName();
+                toast("检测到 Java 模组 " + display + "，后台迁移中…");
+                pool.execute(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            final JavaModConverter.Result r = JavaModConverter.convert(
+                                    jar, new File(gameDir, "horizon-mods"));
+                            enableMod(r.id);
+                            android.util.Log.i("NCLR-JavaImport", "inbox " + display + "\n" + r.summary());
+                            prefs.edit().putBoolean(marker, true).apply();
+                            try {
+                                File done = new File(jar.getParentFile(), jar.getName() + ".converted");
+                                if (done.exists()) done.delete();
+                                jar.renameTo(done);
+                            } catch (Exception ignored) {}
+                            ui.post(new Runnable() {
+                                @Override public void run() {
+                                    toast("已迁移 " + r.name + "：方块 " + r.blocks + " · 物品 " + r.items
+                                            + " · 配方 " + r.recipes + "，重启游戏后生效");
+                                    if (currentPage == PAGE_RESOURCES && openItem == null) renderResourceList();
+                                }
+                            });
+                        } catch (final Exception e) {
+                            android.util.Log.e("NCLR-JavaImport", "inbox convert failed " + display, e);
+                            ui.post(new Runnable() {
+                                @Override public void run() {
+                                    toast("迁移失败 " + display + "：" + e.getMessage());
+                                }
+                            });
+                        } finally {
+                            autoConverting.remove(pathKey);
+                        }
+                    }
+                });
+            }
+        }
+    }
+
     private void openJavaJarPicker() {
         try {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1571,6 +1662,41 @@ public class LauncherActivity extends Activity {
         });
         bgRow.addView(bgAction);
         look.addView(bgRow);
+
+        LinearLayout renderer = card();
+        LinearLayout.LayoutParams rnlp = lpMatch(-1);
+        rnlp.topMargin = dp(10);
+        col.addView(renderer, rnlp);
+        renderer.addView(textView("渲染接口", 12f, COL_DIM, true));
+        final String[] renderKeys = new String[]{"opengl", "vulkan", "auto"};
+        final String[] renderLabels = new String[]{"OpenGL", "Vulkan", "自动"};
+        String curApi = prefs.getString("graphics_api", "opengl");
+        int renderSel = "vulkan".equals(curApi) ? 1 : ("auto".equals(curApi) ? 2 : 0);
+        LinearLayout segRender = new LinearLayout(this);
+        segRender.setOrientation(LinearLayout.HORIZONTAL);
+        segRender.setPadding(dp(4), dp(4), dp(4), dp(4));
+        segRender.setBackground(bgStroke(0xFF202833, 22f, 0x16FFFFFF, 1f));
+        for (int ri = 0; ri < renderLabels.length; ri++) {
+            final int ridx = ri;
+            boolean active = ri == renderSel;
+            TextView ritem = textView(renderLabels[ri], 13.5f, active ? 0xFFFFFFFF : 0xCCFFFFFF, active);
+            ritem.setGravity(Gravity.CENTER);
+            ritem.setBackground(active ? bg(0xFF59616D, 18f) : bg(0x00000000, 18f));
+            ritem.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    applyGraphicsApi(renderKeys[ridx], true);
+                    showSettingsPage();
+                }
+            });
+            LinearLayout.LayoutParams rilp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+            if (ri > 0) rilp.leftMargin = dp(3);
+            segRender.addView(ritem, rilp);
+        }
+        LinearLayout.LayoutParams rslp = lpMatch(46);
+        rslp.topMargin = dp(8);
+        renderer.addView(segRender, rslp);
+        renderer.addView(textView("OpenGL 兼容性最好，Vulkan 性能更高；切换后下次启动游戏生效。",
+                12f, COL_DIM, false));
 
         LinearLayout ai = card();
         LinearLayout.LayoutParams ailp = lpMatch(-1);
