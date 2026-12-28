@@ -15,7 +15,7 @@ jobs:
         graphics: [opengl, vulkan]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Free runner disk space
         run: |
@@ -34,7 +34,7 @@ jobs:
         run: rustup component add rust-src
 
       - name: Cache cargo registry and target
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -123,7 +123,7 @@ jobs:
           ls -lh out/NCLR-android-mod2-${{ matrix.graphics }}.apk
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: NCLR-android-mod2-${{ matrix.graphics }}-apk
           path: out/NCLR-android-mod2-${{ matrix.graphics }}.apk
