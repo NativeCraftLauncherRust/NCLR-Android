@@ -19,19 +19,18 @@
 NCLR 是基于 [Horizon](https://github.com/horizon-rust/horizon) 的 Android 启动器移植项目，保留 Horizon 自有 Rust 引擎与模组系统（`.hmod`），并提供从传统 Java 启动器迁移的完整工具链。
 
 - **原生启动器：** 独立 Android 界面（首页、实例、资源、模组、账号、设置），启动游戏后才进入引擎，冷启动更快。
-- **双图形后端：** 同时提供 **OpenGL** 与 **Vulkan** 两个 APK 版本，适配不同机型。
-- **模组系统：** 支持 Horizon 原生 `.hmod`，Android 端内置 wasm 运行时（Pulley 解释器，不申请可执行内存），可直接加载 wasm 行为模组。
+- **图形后端：** 单个 APK 内置 **OpenGL / Vulkan / 自动**，在「设置 → 渲染接口」切换，下次启动游戏生效。
+- **模组系统：** 支持 Horizon 原生 `.hmod`，Android 端内置 wasm 运行时（Pulley 解释器，不申请可执行内存），可直接加载 wasm 行为模组；WASM 标准库与 iOS 端一致，包含当前成员与 3 个历史 numeric SDK 兼容成员。
 - **本地模组管理：** 启动器内列出 `horizon-mods/*.hmod`，可一键启用 / 停用。
-- **Java 模组一键迁移：** 在「资源 → 模组」导入 `.jar`，自动识别 **Fabric / Quilt / Forge / NeoForge** 模组，把方块、物品、配方、战利品表、标签、模型与材质转换为可加载的 `.hmod`。
+- **Java 模组一键迁移：** 在「资源 → 模组」导入 `.jar`，或把 `.jar` 丢进 `Android/data/top.nclauncher.android/files/horizon-mods-inbox/`，启动器后台自动识别 **Fabric / Quilt / Forge / NeoForge** 模组，把方块、物品、配方、战利品表、标签、模型与材质转换为符合 NCLR 规格、可加载的 `.hmod`。
 - **一键导出 Rust 工程：** 迁移时同步生成 `cargo-horizon-mod` 兼容的 Rust 工程模板（`Cargo.toml`、`src/lib.rs`、`PORT.md`、`conversion-report.json` 与已转换的 `assets/`、`data/`），方便把 Java 行为逻辑继续用 Rust 重写。
 - **账号皮肤：** 首页站立角色动态读取当前账号皮肤（Microsoft / 离线账号），并带草地接触阴影。
 
 <h2 align="center">构建</h2>
 
-推送到 `main` 后，GitHub Actions（`.github/workflows/android.yml`）会自动构建并上传两个 APK：
+推送到 `main` 后，GitHub Actions（`.github/workflows/android.yml`）会自动构建并上传单个 APK：
 
-- `NCLR-android-mod2-opengl`
-- `NCLR-android-mod2-vulkan`
+- `NCLR-android-0.5`（OpenGL / Vulkan 在启动器设置内切换）
 
 本地构建需要 Android SDK / NDK、JDK 以及 Rust Android 工具链，主要源码位于：
 
