@@ -12,7 +12,9 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -690,18 +692,23 @@ public class LauncherActivity extends Activity {
         }
         int sw = getResources().getDisplayMetrics().widthPixels;
         int sh = getResources().getDisplayMetrics().heightPixels;
-        int bw = dp(82), bh = dp(136);
-        int centerX = (int) (sw * 0.366f);
-        int topY = (int) (sh * 0.350f);
-        int footY = topY + bh;
+        // Map a point on the 2048x1152 background (the grass block edge on the
+        // island, where the player stands) to screen space under CENTER_CROP.
+        float bgScale = Math.max(sw / 2048f, sh / 1152f);
+        float bgDx = (sw - 2048f * bgScale) / 2f;
+        float bgDy = (sh - 1152f * bgScale) / 2f;
+        int bw = dp(82), bh = dp(152);
+        int centerX = (int) (bgDx + 832f * bgScale);
+        int footY = (int) (bgDy + 756f * bgScale);
+        int topY = footY - bh;
 
-        // Soft contact shadow so the model sits on the grass instead of floating.
-        int swd = dp(86), shd = dp(20);
+        // Tight contact shadow so the feet read as planted on the grass block.
+        int swd = dp(58), shd = dp(12);
         Bitmap shadowBmp = Bitmap.createBitmap(128, 32, Bitmap.Config.ARGB_8888);
         Canvas sc = new Canvas(shadowBmp);
         Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
         sp.setShader(new android.graphics.RadialGradient(64f, 16f, 62f,
-                new int[]{0xA6000000, 0x66000000, 0x00000000},
+                new int[]{0x66000000, 0x33000000, 0x00000000},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         sc.drawOval(new RectF(4, 4, 124, 28), sp);
         ImageView shadow = new ImageView(this);
@@ -710,7 +717,7 @@ public class LauncherActivity extends Activity {
         FrameLayout.LayoutParams shlp = new FrameLayout.LayoutParams(swd, shd);
         shlp.gravity = Gravity.TOP | Gravity.START;
         shlp.leftMargin = centerX - swd / 2;
-        shlp.topMargin = footY - shd / 2 - dp(3);
+        shlp.topMargin = footY - shd / 2 - dp(2);
         root.addView(shadow, shlp);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(bw, bh);
