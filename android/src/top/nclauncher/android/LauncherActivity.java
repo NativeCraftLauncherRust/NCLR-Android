@@ -28,6 +28,7 @@ import android.os.Looper;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -37,6 +38,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
@@ -112,6 +114,9 @@ public class LauncherActivity extends Activity {
     private int currentPage = PAGE_MAIN;
     private int currentNav = 0;
     private boolean introShowing = false;
+    private boolean launching = false;
+    private View launchSplash = null;
+    private Bitmap homeBgBitmap = null;
 
     // account page state
     private volatile boolean loginCancelled = false;
@@ -169,9 +174,43 @@ public class LauncherActivity extends Activity {
     @Override
     public void setContentView(View view) {
         super.setContentView(view);
+        installPressAnimations(view);
         if (prefs != null && view != null && prefs.getBoolean("page_motion", false)) {
             view.setAlpha(0f);
             view.animate().alpha(1f).setDuration(180).start();
+        }
+    }
+
+    /** Adds a small springy press feedback to every clickable control and card. */
+    private void installPressAnimations(View view) {
+        if (view == null) return;
+        Object existingTag = view.getTag();
+        if ("nclr_no_press".equals(existingTag)) return;
+        if (view instanceof EditText || view instanceof SeekBar || view instanceof Switch) return;
+        if (view.isClickable() && !(view instanceof ScrollView) && !"nclr_press".equals(existingTag)) {
+            view.setTag("nclr_press");
+            view.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(final View v, MotionEvent event) {
+                    int action = event.getActionMasked();
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        v.animate().cancel();
+                        v.animate().scaleX(0.955f).scaleY(0.955f).alpha(0.82f)
+                                .setDuration(90).start();
+                    } else if (action == MotionEvent.ACTION_UP
+                            || action == MotionEvent.ACTION_CANCEL) {
+                        v.animate().cancel();
+                        v.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                                .setDuration(150).start();
+                    }
+                    return false;
+                }
+            });
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                installPressAnimations(group.getChildAt(i));
+            }
         }
     }
 
@@ -181,6 +220,14 @@ public class LauncherActivity extends Activity {
         LinearLayout center = new LinearLayout(this);
         center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER);
+        ImageView icon = new ImageView(this);
+        Bitmap brand = assetBitmap("ui/brand_icon_dark.png");
+        if (brand != null) icon.setImageBitmap(brand);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(76), dp(76));
+        ilp.gravity = Gravity.CENTER_HORIZONTAL;
+        ilp.bottomMargin = dp(14);
+        center.addView(icon, ilp);
         TextView title = textView("NCLR", 46f, 0xFFFFFFFF, true);
         title.setGravity(Gravity.CENTER);
         TextView sub = textView("Native Craft Launcher Rust", 14f, COL_ACCENT, false);
@@ -196,6 +243,13 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        launching = false;
+        if (launchSplash != null) {
+            ViewGroup parent = launchSplash.getParent() instanceof ViewGroup
+                    ? (ViewGroup) launchSplash.getParent() : null;
+            if (parent != null) parent.removeView(launchSplash);
+            launchSplash = null;
+        }
         if (!introShowing && currentPage == PAGE_MAIN) {
             showMain();
         }
@@ -731,74 +785,66 @@ public class LauncherActivity extends Activity {
         if (!"microsoft".equals(kind)) uuid = "";
         final String finalName = name;
         final String finalUuid = uuid;
-        String key = sha1Hex((finalUuid.isEmpty() ? "name:" : "uuid:") + (finalUuid.isEmpty() ? finalName : finalUuid));
-        final File cache = new File(getCacheDir(), "skin_body_" + key + ".png");
-        final ImageView body = new ImageView(this);
-        body.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        Bitmap cached = cache.isFile() ? BitmapFactory.decodeFile(cache.getAbsolutePath()) : null;
-        if (cached != null) body.setImageBitmap(cached);
-        else {
-            Bitmap fallback = assetBitmap("ui/default_body.png");
-            if (fallback != null) body.setImageBitmap(fallback);
-        }
+
         int sw = getResources().getDisplayMetrics().widthPixels;
         int sh = getResources().getDisplayMetrics().heightPixels;
-        // Map a point on the 2048x1152 background (the grass block edge on the
-        // island, where the player stands) to screen space under CENTER_CROP.
+        // Same mapping as before: a point on the 2048x1152 background plate
+        // under CENTER_CROP. The official iOS home places the feet at about
+        // x=0.20 of the content width; on our sky-island plate that is the flat
+        // grass in front of the trunk around (832, 758).
         float bgScale = Math.max(sw / 2048f, sh / 1152f);
         float bgDx = (sw - 2048f * bgScale) / 2f;
         float bgDy = (sh - 1152f * bgScale) / 2f;
-        int bw = dp(82), bh = dp(152);
-        int centerX = (int) (bgDx + 832f * bgScale);
-        int footY = (int) (bgDy + 756f * bgScale);
-        int topY = footY - bh;
+        Bitmap bg = getHomeBgBitmap();
+        Bitmap defaultSkin = assetBitmap("ui/default_skin.png");
+        final SkinModelView player = new SkinModelView(this, defaultSkin, bg, bgScale);
 
-        // Tight contact shadow so the feet read as planted on the grass block.
-        int swd = dp(58), shd = dp(12);
-        Bitmap shadowBmp = Bitmap.createBitmap(128, 32, Bitmap.Config.ARGB_8888);
-        Canvas sc = new Canvas(shadowBmp);
-        Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        sp.setShader(new android.graphics.RadialGradient(64f, 16f, 62f,
-                new int[]{0x66000000, 0x33000000, 0x00000000},
-                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-        sc.drawOval(new RectF(4, 4, 124, 28), sp);
-        ImageView shadow = new ImageView(this);
-        shadow.setImageBitmap(shadowBmp);
-        shadow.setScaleType(ImageView.ScaleType.FIT_XY);
-        FrameLayout.LayoutParams shlp = new FrameLayout.LayoutParams(swd, shd);
-        shlp.gravity = Gravity.TOP | Gravity.START;
-        shlp.leftMargin = centerX - swd / 2;
-        shlp.topMargin = footY - shd / 2 - dp(2);
-        root.addView(shadow, shlp);
+        String key = sha1Hex((finalUuid.isEmpty() ? "name:" : "uuid:") + (finalUuid.isEmpty() ? finalName : finalUuid));
+        final File cache = new File(getCacheDir(), "skin_tex_" + key + ".png");
+        Bitmap cached = cache.isFile() ? BitmapFactory.decodeFile(cache.getAbsolutePath()) : null;
+        if (cached != null && cached.getWidth() >= 64 && cached.getHeight() >= 32) {
+            player.setSkin(cached);
+        }
 
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(bw, bh);
+        int centerX = Math.round(bgDx + 832f * bgScale);
+        int footY = Math.round(bgDy + 758f * bgScale);
+        int vw = Math.round(240f * bgScale);
+        int vh = Math.round(352f * bgScale);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(vw, vh);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.leftMargin = centerX - bw / 2;
-        lp.topMargin = topY;
-        root.addView(body, lp);
+        lp.leftMargin = centerX - vw / 2;
+        lp.topMargin = footY - Math.round(336f * bgScale);
+        root.addView(player, lp);
 
         boolean stale = cached == null || (System.currentTimeMillis() - cache.lastModified() > 12L * 3600L * 1000L);
         if (!stale) return;
         pool.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    Bitmap bmp = fetchSkinBody(finalName, finalUuid);
+                    final Bitmap bmp = fetchSkinTexture(finalName, finalUuid);
                     if (bmp == null) return;
                     try {
                         FileOutputStream out = new FileOutputStream(cache);
                         try { bmp.compress(Bitmap.CompressFormat.PNG, 100, out); out.flush(); }
                         finally { out.close(); }
                     } catch (Exception ignored) {}
-                    final Bitmap shown = bmp;
                     ui.post(new Runnable() {
-                        @Override public void run() { body.setImageBitmap(shown); }
+                        @Override public void run() { player.setSkin(bmp); }
                     });
                 } catch (Exception ignored) {}
             }
         });
     }
 
-    private Bitmap fetchSkinBody(String name, String uuid) {
+    private Bitmap getHomeBgBitmap() {
+        if (homeBgBitmap == null || homeBgBitmap.isRecycled()) {
+            homeBgBitmap = assetBitmap("ui/home_bg.jpg");
+        }
+        return homeBgBitmap;
+    }
+
+    /** Fetches the raw 64x64 skin texture, like the official iOS home player. */
+    private Bitmap fetchSkinTexture(String name, String uuid) {
         String id = uuid;
         if (id.isEmpty()) {
             HttpURLConnection c = null;
@@ -824,7 +870,7 @@ public class LauncherActivity extends Activity {
         if (id == null || id.isEmpty()) return null;
         HttpURLConnection c = null;
         try {
-            URL u = new URL("https://crafatar.com/renders/body/" + id + "?overlay&scale=10");
+            URL u = new URL("https://crafatar.com/skins/" + id);
             c = (HttpURLConnection) u.openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(12000);
@@ -833,7 +879,9 @@ public class LauncherActivity extends Activity {
             InputStream in = c.getInputStream();
             try {
                 byte[] data = readAll(in);
-                return BitmapFactory.decodeByteArray(data, 0, data.length);
+                Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
+                if (bmp == null || bmp.getWidth() < 64 || bmp.getHeight() < 32) return null;
+                return bmp;
             } finally {
                 in.close();
             }
@@ -943,15 +991,95 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    private void launchGame() {
+    void launchGame() {
+        if (launching) return;
+        launching = true;
         applyLaunchSettings();
         ensureWasmStdAssets();
+        TouchLayoutEditor.ensureDefault(gameDir);
+        showLaunchSplash();
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                startNativeGame();
+            }
+        }, 1150);
+    }
+
+    /** Official NCLR / Rust launcher mark shown while the Horizon engine starts. */
+    private void showLaunchSplash() {
+        if (launchSplash != null) {
+            ViewGroup oldParent = launchSplash.getParent() instanceof ViewGroup
+                    ? (ViewGroup) launchSplash.getParent() : null;
+            if (oldParent != null) oldParent.removeView(launchSplash);
+            launchSplash = null;
+        }
+        FrameLayout splash = new FrameLayout(this);
+        splash.setBackground(bgGradient(0xFF071019, 0xFF101E2A, 0f));
+        splash.setClickable(true);
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        ImageView icon = new ImageView(this);
+        Bitmap brand = assetBitmap("ui/brand_icon_dark.png");
+        if (brand != null) icon.setImageBitmap(brand);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(96), dp(96));
+        ilp.gravity = Gravity.CENTER_HORIZONTAL;
+        center.addView(icon, ilp);
+
+        TextView title = textView("NCLR", 36f, 0xFFFFFFFF, true);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(14);
+        center.addView(title, tlp);
+
+        TextView sub = textView("Native Craft Launcher Rust", 13f, COL_ACCENT, false);
+        sub.setGravity(Gravity.CENTER);
+        center.addView(sub, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(ColorStateList.valueOf(COL_ACCENT_DARK));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(220), dp(4));
+        blp.topMargin = dp(26);
+        center.addView(bar, blp);
+
+        TextView status = textView("正在启动 Horizon 引擎…", 14f, COL_DIM, false);
+        status.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(12);
+        center.addView(status, slp);
+
+        splash.addView(center, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        ViewGroup content = (ViewGroup) findViewById(android.R.id.content);
+        if (content != null) content.addView(splash, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        launchSplash = splash;
+        splash.setAlpha(0f);
+        splash.animate().alpha(1f).setDuration(160).start();
+    }
+
+    private void startNativeGame() {
         try {
             Intent intent = new Intent();
             intent.setClassName(getPackageName(), "android.app.NativeActivity");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         } catch (Exception e) {
+            launching = false;
+            if (launchSplash != null) {
+                ViewGroup parent = launchSplash.getParent() instanceof ViewGroup
+                        ? (ViewGroup) launchSplash.getParent() : null;
+                if (parent != null) parent.removeView(launchSplash);
+                launchSplash = null;
+            }
             Toast.makeText(this, "启动游戏失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
@@ -1672,21 +1800,12 @@ public class LauncherActivity extends Activity {
         FrameLayout root = shell(6);
         LinearLayout col = pageColumn(root);
         col.addView(heading("触控"), lpMatch(-1));
-        LinearLayout card = card();
-        LinearLayout.LayoutParams clp = lpMatch(-1);
-        clp.topMargin = dp(14);
-        col.addView(card, clp);
-        card.addView(textView("触控由 Horizon 引擎处理", 19f, COL_TEXT, true));
-        card.addView(textView("按原作者说明，Android 版的触控逻辑位于引擎内部（不是 JVM 层覆盖），"
-                + "进入游戏后由引擎绘制并响应虚拟摇杆与按键。", 13f, COL_DIM, false));
-        card.addView(textView("当前引擎已提供：移动摇杆、Attack / Use / Jump / Sneak / Sprint、顶部 F3 / Chat / 暂停等按钮。",
-                13f, COL_DIM, false));
-        Button launch = accentButton("▶  启动游戏", 46, new View.OnClickListener() {
-            @Override public void onClick(View v) { launchGame(); }
-        });
-        LinearLayout.LayoutParams llp = lpMatch(46);
-        llp.topMargin = dp(12);
-        card.addView(launch, llp);
+        TextView note = textView("键位与官方 iOS 触控板对齐 · 更改后下次启动游戏生效",
+                12.5f, COL_DIM, false);
+        LinearLayout.LayoutParams nlp = lpMatch(-1);
+        nlp.topMargin = dp(2);
+        col.addView(note, nlp);
+        TouchLayoutEditor.attach(this, col, gameDir, null);
         setContentView(root);
     }
 
@@ -2236,6 +2355,11 @@ private interface IntSelect { void onSelect(int index); }
                 if (mem < 256 || mem > 4096 || mem % 256 != 0) mem = 1024;
                 writeModListValue("wasm.memory_cap_mib", String.valueOf(mem));
             }
+            // Let the engine load the official touchpad layout/keymap from the
+            // game directory, exactly like the iOS shell does.
+            TouchLayoutEditor.ensureDefault(gameDir);
+            writeEnvValue("HORIZON_HOME", gameDir.getAbsolutePath());
+            writeEnvValue("HORIZON_IOS_TOUCH_CONTROLLER", "touchpad");
         } catch (Exception e) {
             android.util.Log.w("NCLR-Launcher", "applyLaunchSettings failed", e);
         }

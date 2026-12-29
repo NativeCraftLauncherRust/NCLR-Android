@@ -26,7 +26,9 @@ NCLR 是基于 [Horizon](https://github.com/horizon-rust/horizon) 的 Android �
 - **一键导出 Rust 工程：** 迁移时同步生成 `cargo-horizon-mod` 兼容的 Rust 工程模板（`Cargo.toml`、`src/lib.rs`、`PORT.md`、`conversion-report.json` 与已转换的 `assets/`、`data/`），方便把 Java 行为逻辑继续用 Rust 重写。
 - **设置页与 iOS 对齐：** 资源下载并发、共享游戏设置、更多版本联机、WASM 模组内存 / 执行栈 / 单次调用时限、界面动效、启动器开场动画、外接鼠标与陀螺仪偏好、清除本地启动器数据。WASM 相关参数写入引擎已有的 `horizon-mods.txt` / `horizon-android.env`，不修改引擎源码。
 - **模组分组：** 模组页本地列表按「原生 HMOD」与「Java 迁移」分组，并保留每个模组的启用 / 停用开关与转换报告。
-- **账号皮肤：** 首页站立角色动态读取当前账号皮肤（Microsoft / 离线账号），并带草地接触阴影。
+- **首页站姿皮肤：** 首页站立角色按当前账号皮肤（Microsoft / 离线账号）实时绘制 Minecraft 六面 3D 模型，脚底与草地岛屿接触并做前景草遮挡，支持拖动旋转、松手自动回正，不再是平面贴图叠加。
+- **官方新版触控板：** 「触控」页内置与官方 iOS 一致的 15 键默认布局（移动、疾跑、跳跃、潜行、攻击、使用、暂停、聊天、隐藏界面、调试、视角、背包、副手、键盘、盾牌），写入引擎已支持的 `touchpad.json` / `keymap.json`，不改引擎源码即可生效；支持拖动按钮改位置、调节大小与透明度、增删自定义按键并绑定键盘按键，也可以一键恢复官方默认。
+- **启动封面与点击反馈：** 启动游戏前显示 NCLR 品牌图标、标题与进度条封面，避免与旧版 Rust 启动器混淆；所有按钮与卡片带按压缩放和透明度反馈。
 
 <h2 align="center">构建</h2>
 
@@ -36,7 +38,7 @@ NCLR 是基于 [Horizon](https://github.com/horizon-rust/horizon) 的 Android �
 
 本地构建需要 Android SDK / NDK、JDK 以及 Rust Android 工具链，主要源码位于：
 
-- `android/src/top/nclauncher/android/`：Android 启动器与迁移工具（`LauncherActivity.java`、`JavaModConverter.java`）
+- `android/src/top/nclauncher/android/`：Android 启动器与迁移工具（`LauncherActivity.java`、`JavaModConverter.java`、`SkinModelView.java`、`TouchLayoutEditor.java`）
 - `crates/horizon-android/`：Horizon 的 Android 引擎接入
 - `crates/horizon-mod-wasm/`：Android wasm 模组运行时
 - `android/res/`、`android/assets/`：启动器资源与图标

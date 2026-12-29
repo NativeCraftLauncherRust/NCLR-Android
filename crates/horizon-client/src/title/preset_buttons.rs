@@ -32,10 +32,10 @@ impl Title {
                 let cx = (w / 2.0).floor();
                 let added = self.added_buttons();
                 let extra = added.len() as f32;
-                let mut y = (h / 4.0).floor() + 24.0;
+                let mut y = (h / 4.0).floor() + 48.0;
                 if !added.is_empty() {
-                    // Lift on short screens so Options/Quit and the NCLR row stay clear of the copyright line.
-                    y = y.min(h - 152.0 - extra * 24.0);
+                    // Lift on short screens so Options/Quit stay clear of the copyright line.
+                    y = y.min(h - 128.0 - extra * 24.0);
                 }
                 let shift = extra * 24.0;
                 let mut buttons = vec![
@@ -166,31 +166,6 @@ impl Title {
                     .identified("quit-game")
                     .key("menu.quit")
                     .does(crate::widgets::Action::Exit),
-                );
-                // NCLR account and resource center (mods / shaders / resource packs).
-                buttons.push(
-                    b(
-                        cx - 100.0,
-                        y + 120.0 + shift,
-                        98.0,
-                        &lang::get_or("nclr.account.title", "NCLR 账号"),
-                        true,
-                        20,
-                    )
-                    .identified("nclr-account")
-                    .key("nclr.account.title"),
-                );
-                buttons.push(
-                    b(
-                        cx + 2.0,
-                        y + 120.0 + shift,
-                        98.0,
-                        &lang::get_or("nclr.resource.title", "NCLR 资源中心"),
-                        true,
-                        21,
-                    )
-                    .identified("nclr-resource-center")
-                    .key("nclr.resource.title"),
                 );
                 buttons
             }
